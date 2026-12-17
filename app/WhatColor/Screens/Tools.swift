@@ -93,18 +93,10 @@ struct ExportSheet: View {
 struct SettingsView: View {
     @Environment(AppStore.self) private var store
     let cameraState: ScanSession.CameraState
-    var calibrate: () -> Void = {}
-    @State private var showDiagnostics = false
     var body: some View {
         @Bindable var store = store
         Form {
-            Section {
-                LabeledContent("Screen white", value: ScreenWhite.saved.map { "Calibrated \($0.date.formatted(date: .abbreviated, time: .omitted))" } ?? "Not calibrated")
-                Button("Calibrate with white paper", action: calibrate)
-            } header: { Text("Hold it up") } footer: {
-                Text("Hold it up lights the object with your screen. Calibrating once with a plain sheet of white paper tells the app exactly how white your screen is.")
-            }
-            Section("Point at it") {
+            Section("Scanning") {
                 Picker("Default mode", selection: $store.settings.defaultMode) { ForEach(ScanMode.allCases) { Text($0.rawValue).tag($0) } }
                 Picker("Sample size", selection: $store.settings.sampleSize) { ForEach(SampleSize.allCases) { Text($0.rawValue).tag($0) } }
             }
@@ -119,19 +111,16 @@ struct SettingsView: View {
                 }.foregroundStyle(.primary)
             }
             Section("How to get a better reading") {
-                tip("Hold it close", "With Hold it up, keep the object about a hand’s width from the front camera so it covers it.")
-                tip("Avoid strong light", "Bright windows and lamps drown out the screen’s light. Turn away or cup your hand around it.")
-                tip("Avoid glare", "Tilt shiny objects so reflections leave the surface.")
-                tip("Use Point at it for walls", "Large or far surfaces read better with the rear camera.")
+                tip("Avoid glare", "Tilt the phone so reflections leave the surface.")
+                tip("Watch for shadows", "Your hand or phone can darken the color. Step aside.")
+                tip("Mixed lighting", "Warm lamps and daylight together shift colors. Use one light source if you can.")
                 tip("Use Wide on textures", "Fabric, wood and grain read more evenly with a wider sample.")
             }
             Section {
                 LabeledContent("Version", value: Self.version)
-                if Self.isTestFlight { Button("Diagnostics") { showDiagnostics = true } }
             } footer: { Text("Camera readings vary with light and materials. For paint or print matching, compare against a physical sample.") }
         }
         .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showDiagnostics) { DiagnosticsView() }
     }
     static var version: String {
         let i = Bundle.main.infoDictionary
@@ -143,20 +132,6 @@ struct SettingsView: View {
     }
 }
 
-/// TestFlight only: the raw numbers of the last Hold it up reading, to tune thresholds on real devices.
-struct DiagnosticsView: View {
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                Text(DiagnosticsLog.last.isEmpty ? "No reading yet." : DiagnosticsLog.last).font(.footnote.monospaced()).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding()
-            }
-            .navigationTitle("Diagnostics").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ShareLink(item: DiagnosticsLog.last) }
-        }
-    }
-}
-enum DiagnosticsLog { nonisolated(unsafe) static var last = "" }
 
 #Preview("16 / Export / Card") {
     let f = Naming.fixtures
