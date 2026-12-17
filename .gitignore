@@ -20,3 +20,4 @@ design-review/*.zip
 design-review/*/screens/
 design-review/*/contact-sheet.png
 handoff/package-v2/Motion/*.mp4
+handoff/review-*/
