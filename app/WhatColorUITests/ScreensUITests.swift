@@ -15,7 +15,7 @@ enum Shot {
 }
 
 /// Walks every screen and saves a screenshot named after the design frames. In the simulator there is no camera:
-/// Hold it up returns fixture colours and Point at it shows the bundled café photo.
+/// the scanner shows the bundled café photo instead of the live feed.
 final class ScreensUITests: XCTestCase {
     override func setUp() { continueAfterFailure = true }
 
@@ -34,34 +34,8 @@ final class ScreensUITests: XCTestCase {
         Shot.save(app, "01_welcome")
     }
 
-    func test02_HoldItUp() {
-        let app = launch(["-scanStyle", "hold"])
-        XCTAssertTrue(app.staticTexts["Hold something over the camera"].waitForExistence(timeout: 15))
-        settle()
-        Shot.save(app, "V2-01_idle")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        settle(0.5)
-        Shot.save(app, "V2-02_hold_still")
-        settle(1.0)
-        Shot.save(app, "V2-03_lighting_it")
-        XCTAssertTrue(app.staticTexts["Hold up the next thing"].waitForExistence(timeout: 10))
-        settle(1.6)
-        Shot.save(app, "V2-09_result_plum_gray")
-        app.buttons["Next"].tap()
-        settle(5)
-        Shot.save(app, "V2-10_result_signal_red")
-        app.buttons["Next"].tap(); settle(5)
-        Shot.save(app, "V2-11_result_warm_ivory")
-        app.buttons["Next"].tap(); settle(5)
-        Shot.save(app, "V2-12_result_long_name")
-        app.buttons["Save"].tap(); settle(0.6)
-        Shot.save(app, "V2-12b_saved_toast")
-        app.buttons["Today’s colors"].tap(); settle(1.2)
-        Shot.save(app, "V2-13_today")
-    }
-
     func test03_PointAtIt() {
-        let app = launch(["-scanStyle", "point"])
+        let app = launch()
         XCTAssertTrue(app.buttons["Freeze frame"].waitForExistence(timeout: 15))
         settle(1.5)
         Shot.save(app, "02_scan_scene_live")
@@ -104,12 +78,8 @@ final class ScreensUITests: XCTestCase {
         app.staticTexts["Tomato Red"].firstMatch.tap(); settle()
         Shot.save(app, "07_tone_detail")
         app.tabBars.buttons["Scan"].tap(); settle()
-        app.buttons["More"].tap(); settle(0.5)
-        Shot.save(app, "V2-menu")
         app.buttons["Settings"].tap(); settle()
         Shot.save(app, "18_settings")
-        app.buttons["Calibrate with white paper"].tap(); settle()
-        Shot.save(app, "V2-calibrate")
     }
 
     func test06_Export() {

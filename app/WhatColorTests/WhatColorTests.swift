@@ -1,6 +1,5 @@
 import XCTest
 import SwiftUI
-import simd
 @testable import WhatColor
 
 final class ColorMathTests: XCTestCase {
@@ -26,33 +25,6 @@ final class ColorMathTests: XCTestCase {
         let t = Naming.tone(measured: RGB(196, 76, 55))
         XCTAssertEqual(t.hex, "#C44C37")
         XCTAssertFalse(t.name.isEmpty)
-    }
-}
-
-final class ScreenFlashMathTests: XCTestCase {
-    func testReflectanceRemovesRoomLight() {
-        let white = SIMD3<Double>(0.8, 0.7, 0.6)                  // camera response to the screen white per unit exposure
-        let object = SIMD3<Double>(0.5, 0.25, 0.1)                // true reflectance
-        let room = SIMD3<Double>(0.05, 0.04, 0.02)
-        let exposure = 0.5
-        let lit = white * object * exposure + room
-        let r = ScreenFlashMath.reflectance(lit: lit, ambient: room, exposure: exposure, white: white)
-        XCTAssertEqual(r.x, 0.5, accuracy: 1e-9); XCTAssertEqual(r.y, 0.25, accuracy: 1e-9); XCTAssertEqual(r.z, 0.1, accuracy: 1e-9)
-    }
-    func testBrighterThanWhiteKeepsChromaticity() {
-        let r = ScreenFlashMath.reflectance(lit: SIMD3(2, 1, 0.5), ambient: .zero)
-        XCTAssertEqual(r.x, 1, accuracy: 1e-9); XCTAssertEqual(r.y, 0.5, accuracy: 1e-9)
-    }
-    func testGuards() {
-        XCTAssertTrue(ScreenFlashMath.ambientTooHigh(lit: SIMD3(0.3, 0.3, 0.3), ambient: SIMD3(0.25, 0.25, 0.25)))
-        XCTAssertFalse(ScreenFlashMath.ambientTooHigh(lit: SIMD3(0.3, 0.3, 0.3), ambient: SIMD3(0.05, 0.05, 0.05)))
-        XCTAssertTrue(ScreenFlashMath.unstable(SIMD3(0.3, 0.3, 0.3), SIMD3(0.4, 0.3, 0.3)))
-        XCTAssertFalse(ScreenFlashMath.unstable(SIMD3(0.3, 0.3, 0.3), SIMD3(0.305, 0.3, 0.3)))
-    }
-    func testSRGBEndpoints() {
-        XCTAssertEqual(ScreenFlashMath.srgb(.zero), RGB(0, 0, 0))
-        XCTAssertEqual(ScreenFlashMath.srgb(SIMD3(1, 1, 1)), RGB(255, 255, 255))
-        XCTAssertEqual(ScreenFlashMath.srgb(SIMD3(0.2158, 0.2158, 0.2158)), RGB(128, 128, 128))
     }
 }
 
@@ -101,11 +73,5 @@ final class StoreTests: XCTestCase {
         let p = try s.save(Palette(name: "Sunday in Riga", tones: s.favorites.map(\.tone)))
         s.removeFavorites(Set(s.favorites.map(\.tone.hex)))
         XCTAssertEqual(s.palettes.first { $0.id == p.id }?.tones.count, p.tones.count)
-    }
-    func testHeldToday() {
-        let s = AppStore(preview: true)
-        s.addHeld(Tone(hex: "#403C45", name: "Plum Gray"), at: .now, calibrated: true)
-        s.addHeld(Tone(hex: "#F01C2E", name: "Signal Red"), at: .now.addingTimeInterval(1), calibrated: true)
-        XCTAssertEqual(s.heldToday.map(\.tone.hex), ["#F01C2E", "#403C45"])
     }
 }

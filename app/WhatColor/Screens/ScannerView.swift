@@ -8,7 +8,6 @@ struct ScannerView: View {
     @Bindable var scan: ScanSession
     var openTone: (Tone) -> Void
     var startPalette: ([Tone]) -> Void
-    var switchToHold: () -> Void = {}
     @State private var showPicker = false
     @State private var pickedItem: PhotosPickerItem?
     @Environment(\.scenePhase) private var scenePhase
@@ -138,14 +137,11 @@ struct ScannerView: View {
                     Button { scan.resetCrop() } label: { Label("Reset", systemImage: "arrow.counterclockwise") }.font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 14).frame(height: 44).glass(Capsule()).disabled(scan.crop == nil)
                 } else {
-                    Button(action: switchToHold) { Label("Hold it up", systemImage: "hand.raised").font(.subheadline.weight(.semibold)) }
-                        .padding(.horizontal, 14).frame(height: 44).glass(Capsule())
-                        .accessibilityHint("Read a small object with the front camera and the screen as light")
-                    Spacer()
                     if scan.camera?.hasTorch == true && scan.facing == .back && scan.cameraState == .ok {
                         Button { scan.toggleTorch() } label: { Image(systemName: scan.torchOn ? "flashlight.on.fill" : "flashlight.off.fill").frame(width: 44, height: 44) }
                             .glass(Circle()).accessibilityLabel(scan.torchOn ? "Turn torch off" : "Turn torch on")
                     }
+                    Spacer()
                     NavigationLink(value: Route.settings) { Image(systemName: "gearshape").frame(width: 44, height: 44) }.glass(Circle()).accessibilityLabel("Settings")
                 }
             }

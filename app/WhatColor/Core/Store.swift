@@ -21,14 +21,6 @@ enum LaunchConfig {
     }
 }
 
-/// One colour held up with "Hold it up". Kept for the Today list (today's entries only are shown).
-struct HeldTone: Identifiable, Hashable, Codable, Sendable {
-    var id = UUID()
-    var tone: Tone
-    var at: Date
-    var calibrated = true
-}
-
 struct Toast: Identifiable, Equatable {
     let id = UUID()
     var text: String
@@ -61,8 +53,6 @@ final class AppStore {
     var recents: [RecentScan] = []
     var settings = Settings() { didSet { persist() } }
     var hasCompletedWelcome = false { didSet { persist() } }
-    var held: [HeldTone] = []
-    var calibrationOffered = false { didSet { persist() } }
     var toast: Toast?
     /// Design/QA switch: the next save fails once so the recovery state can be reviewed.
     var simulateSaveFailure = false
@@ -72,7 +62,6 @@ final class AppStore {
         if LaunchConfig.uiTest {
             if LaunchConfig.args.contains("-seed") { seed() }
             hasCompletedWelcome = !LaunchConfig.args.contains("-welcome")
-            calibrationOffered = true
             return
         }
         load()
@@ -136,29 +125,17 @@ final class AppStore {
         persist()
     }
 
-    // MARK: Held up today
-    var heldToday: [HeldTone] { held.filter { Calendar.current.isDateInToday($0.at) } }
-    func addHeld(_ t: Tone, at: Date, calibrated: Bool) {
-        guard !held.contains(where: { $0.at == at && $0.tone.hex == t.hex }) else { return }
-        held.insert(HeldTone(tone: t, at: at, calibrated: calibrated), at: 0)
-        held = held.filter { Calendar.current.isDateInToday($0.at) }
-        persist()
-    }
-    func clearHeldToday() { held = []; persist() }
-
     func show(_ t: Toast) { withAnimation(.easeOut(duration: 0.2)) { toast = t } }
 
     // MARK: Persistence
     private struct Snapshot: Codable {
         var favorites: [Favorite]; var palettes: [Palette]; var recents: [RecentScan]; var settings: Settings; var welcome: Bool
-        var held: [HeldTone]?; var calibrationOffered: Bool?
     }
     private var url: URL { URL.applicationSupportDirectory.appending(path: "store.json") }
     private var loading = false
     private func persist() {
         guard !loading, !LaunchConfig.uiTest else { return }
-        let s = Snapshot(favorites: favorites, palettes: palettes, recents: recents, settings: settings, welcome: hasCompletedWelcome,
-                         held: held, calibrationOffered: calibrationOffered)
+        let s = Snapshot(favorites: favorites, palettes: palettes, recents: recents, settings: settings, welcome: hasCompletedWelcome)
         try? FileManager.default.createDirectory(at: URL.applicationSupportDirectory, withIntermediateDirectories: true)
         try? JSONEncoder().encode(s).write(to: url, options: .atomic)
     }
@@ -166,7 +143,6 @@ final class AppStore {
         guard let d = try? Data(contentsOf: url), let s = try? JSONDecoder().decode(Snapshot.self, from: d) else { return }
         loading = true; defer { loading = false }
         favorites = s.favorites; palettes = s.palettes; recents = s.recents; settings = s.settings; hasCompletedWelcome = s.welcome
-        held = (s.held ?? []).filter { Calendar.current.isDateInToday($0.at) }; calibrationOffered = s.calibrationOffered ?? false
     }
 }
 

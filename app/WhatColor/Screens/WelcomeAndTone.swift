@@ -20,7 +20,7 @@ struct WelcomeView: View {
                 .accessibilityLabel("A red espresso cup on a pale café table by a blue window")
                 PaletteStrip(tones: WelcomeArt.strip, height: 22, corner: 8).accessibilityHidden(true)
                 Text("Find the colors around you.").font(.largeTitle.bold())
-                Text("Hold something up to your iPhone, point the camera, or choose a photo. Color analysis happens on your iPhone.")
+                Text("Point your camera or choose a photo. Color analysis happens on your iPhone.")
                     .font(.body).foregroundStyle(Color.labelSecondary)
                 PrimaryButton(title: "Use camera", symbol: "camera", action: useCamera)
                     .accessibilityIdentifier("welcome.camera")

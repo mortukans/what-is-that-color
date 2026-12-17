@@ -1,5 +1,4 @@
 import SwiftUI
-import AVFoundation
 import PhotosUI
 
 @main
@@ -32,7 +31,6 @@ final class Router {
     var editor: PaletteDraft?
     var addTo: [Tone]?
     var export: Palette.ID?
-    var showCalibration = false
     func push(_ r: Route) {
         switch tab { case .scan: scanPath.append(r); case .favorites: favoritesPath.append(r); case .palettes: palettesPath.append(r) }
     }
@@ -48,21 +46,14 @@ struct RootView: View {
     @State private var router = Router()
     @State private var scan = ScanSession()
     @State private var welcomeDone = false
-    /// "hold" = V2 Hold it up (front camera + screen light, the default); "point" = V1 live scanner.
-    @AppStorage("scanStyle") private var scanStyle = LaunchConfig.value("-scanStyle") ?? "hold"
 
     var body: some View {
         Group {
             if !store.hasCompletedWelcome && !welcomeDone {
                 WelcomeView(useCamera: {
-                    Task {
-                        if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined { _ = await AVCaptureDevice.requestAccess(for: .video) }
-                        scan.cameraState = ScanSession.currentAuthorization()
-                        scanStyle = "hold"
-                        finishWelcome()
-                    }
+                    Task { await scan.requestCamera(); finishWelcome() }
                 }, choosePhoto: { item in
-                    scanStyle = "point"; scan.open(item); finishWelcome()
+                    scan.open(item); finishWelcome()
                 })
             } else { tabs }
         }
@@ -76,14 +67,7 @@ struct RootView: View {
     private var tabs: some View {
         TabView(selection: Binding(get: { router.tab }, set: { router.select($0) })) {
             NavigationStack(path: $router.scanPath) {
-                Group {
-                    if scanStyle == "hold" {
-                        HoldItUpView(switchToPoint: { scanStyle = "point" }, openSettings: { router.push(.settings) })
-                    } else {
-                        ScannerView(scan: scan, openTone: { router.push(.tone($0)) }, startPalette: { router.editor = PaletteDraft(tones: $0) },
-                                    switchToHold: { scanStyle = "hold" })
-                    }
-                }
+                ScannerView(scan: scan, openTone: { router.push(.tone($0)) }, startPalette: { router.editor = PaletteDraft(tones: $0) })
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: Route.self, destination: destination)
             }
@@ -111,9 +95,7 @@ struct RootView: View {
         switch r {
         case .tone(let t): ToneDetailView(tone: t)
         case .palette(let id): PaletteDetailView(id: id)
-        case .settings: SettingsView(cameraState: scan.cameraState, calibrate: {
-            router.tab = .scan; router.scanPath = .init(); scanStyle = "hold"; router.showCalibration = true
-        })
+        case .settings: SettingsView(cameraState: scan.cameraState)
         }
     }
 }
