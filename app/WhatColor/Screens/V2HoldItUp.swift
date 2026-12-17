@@ -57,7 +57,7 @@ final class ScreenFlashReader {
 
     var phase: Phase = .idle
     var progress: Double = 0
-    var screen: Color = Self.idleColor                // what the display shows right now
+    var screen: Color = ScreenFlashReader.idleColor                // what the display shows right now
     var result: Tone?
     var resultTime: Date = .now
     var resultCalibrated = true
