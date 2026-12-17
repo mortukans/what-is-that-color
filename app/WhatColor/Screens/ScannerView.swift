@@ -28,10 +28,13 @@ struct ScannerView: View {
                 case (.camera, .notDetermined):
                     EmptyState(symbol: "camera", title: "Point at anything", message: "Allow the camera to read colors live. Frames are analyzed on your iPhone and never saved.",
                                action: ("Allow camera", { Task { await scan.requestCamera() } }), secondary: ("Choose photo", { showPicker = true }))
-                        .background(Color(.systemBackground))
-                case (.camera, .denied): AccessNotice(kind: .denied, choosePhoto: { showPicker = true }).background(Color(.systemBackground))
-                case (.camera, .restricted): AccessNotice(kind: .restricted, choosePhoto: { showPicker = true }).background(Color(.systemBackground))
-                case (.camera, .interrupted): AccessNotice(kind: .interrupted, choosePhoto: { showPicker = true }, retry: { scan.cameraState = .ok; scan.startCamera() }).background(Color(.systemBackground))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(.systemBackground).ignoresSafeArea())
+                case (.camera, .denied): AccessNotice(kind: .denied, choosePhoto: { showPicker = true })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(.systemBackground).ignoresSafeArea())
+                case (.camera, .restricted): AccessNotice(kind: .restricted, choosePhoto: { showPicker = true })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(.systemBackground).ignoresSafeArea())
+                case (.camera, .interrupted): AccessNotice(kind: .interrupted, choosePhoto: { showPicker = true }, retry: { scan.cameraState = .ok; scan.startCamera() })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(.systemBackground).ignoresSafeArea())
                 default: photoLayer(in: area)
                 }
             }
@@ -91,7 +94,9 @@ struct ScannerView: View {
         if scan.zoom > 1 {
             let c = scan.target ?? CGPoint(x: iw / 2, y: ih / 2)
             x = r.midX - c.x * s; y = r.midY - c.y * s
-            x = min(max(x, r.maxX - w), r.minX); y = min(max(y, r.maxY - h), r.minY)
+            // Keep the image covering the region where it is larger; centre it where it is smaller.
+            x = w > r.width ? min(max(x, r.maxX - w), r.minX) : r.midX - w / 2
+            y = h > r.height ? min(max(y, r.maxY - h), r.minY) : r.midY - h / 2
         }
         return (CGRect(x: x, y: y, width: w, height: h), mirror)
     }
@@ -180,6 +185,7 @@ struct ScannerView: View {
             }
             .foregroundStyle(.white)
             .environment(\.colorScheme, .dark)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)      // camera chrome must not cover the photo
             .padding(.horizontal, 16).padding(.top, 8)
             .overlay(alignment: .topTrailing) { if scan.isFrozen { zoomButtons.padding(.top, 8 + 44 + 12).padding(.trailing, 16) } }
         }

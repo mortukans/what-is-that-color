@@ -49,9 +49,9 @@ struct ToneDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 SampleFill(tone: tone, corner: 0).frame(height: 240 + topInset)
-                    .overlay(alignment: .bottomTrailing) { FillScreenChip { router.showFill(FillRequest(tones: [tone])) }.padding(12) }
-                    .onTapGesture(count: 2) { router.showFill(FillRequest(tones: [tone])) }
                     .accessibilityLabel(toneAccessibilityLabel(tone, favorite: store.isFavorite(tone.hex)))
+                    .onTapGesture(count: 2) { router.showFill(FillRequest(tones: [tone])) }
+                    .overlay(alignment: .bottomTrailing) { FillScreenChip { router.showFill(FillRequest(tones: [tone])) }.padding(12) }
                 VStack(alignment: .leading, spacing: 4) {
                     TextField("Add a nickname", text: $nickname).font(.subheadline)
                     Text("Closest name").font(.caption).foregroundStyle(Color.labelSecondary)
