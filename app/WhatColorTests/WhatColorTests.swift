@@ -52,7 +52,7 @@ final class ScreenFlashMathTests: XCTestCase {
     func testSRGBEndpoints() {
         XCTAssertEqual(ScreenFlashMath.srgb(.zero), RGB(0, 0, 0))
         XCTAssertEqual(ScreenFlashMath.srgb(SIMD3(1, 1, 1)), RGB(255, 255, 255))
-        XCTAssertEqual(ScreenFlashMath.srgb(SIMD3(0.2140, 0.2140, 0.2140)), RGB(128, 128, 128))
+        XCTAssertEqual(ScreenFlashMath.srgb(SIMD3(0.2158, 0.2158, 0.2158)), RGB(128, 128, 128))
     }
 }
 
