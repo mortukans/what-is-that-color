@@ -87,7 +87,8 @@ enum Analyzer {
         while i < groups.count {
             var j = groups.count - 1
             while j > i {
-                if ColorMath.deltaE(groups[i].lab, groups[j].lab) < 10 {
+                let lowChroma = hypot(groups[i].lab.a, groups[i].lab.b) < 12 && hypot(groups[j].lab.a, groups[j].lab.b) < 12
+                if ColorMath.deltaE(groups[i].lab, groups[j].lab) < (lowChroma ? 14 : 10) {
                     let a = groups[i], b = groups[j], n = a.n + b.n
                     groups[i] = (Lab(L: (a.lab.L * a.n + b.lab.L * b.n) / n, a: (a.lab.a * a.n + b.lab.a * b.n) / n, b: (a.lab.b * a.n + b.lab.b * b.n) / n), n)
                     groups.remove(at: j)

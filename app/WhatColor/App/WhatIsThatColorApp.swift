@@ -31,6 +31,9 @@ final class Router {
     var editor: PaletteDraft?
     var addTo: [Tone]?
     var export: Palette.ID?
+    var fill: FillRequest?
+    /// Fill screen opens without the sheet slide: the colour pours in by itself.
+    func showFill(_ r: FillRequest) { var t = Transaction(); t.disablesAnimations = true; withTransaction(t) { fill = r } }
     func push(_ r: Route) {
         switch tab { case .scan: scanPath.append(r); case .favorites: favoritesPath.append(r); case .palettes: palettesPath.append(r) }
     }
@@ -89,6 +92,7 @@ struct RootView: View {
         .sheet(item: Binding(get: { router.editor }, set: { router.editor = $0 })) { d in PaletteEditorView(draft: d) }
         .sheet(item: Binding(get: { router.addTo.map(ToneList.init) }, set: { router.addTo = $0?.tones })) { l in AddToPaletteSheet(tones: l.tones) }
         .sheet(item: Binding(get: { router.export.map(PaletteRef.init) }, set: { router.export = $0?.id })) { r in ExportSheet(paletteID: r.id) }
+        .fullScreenCover(item: Binding(get: { router.fill }, set: { router.fill = $0 })) { r in FillScreenView(request: r) }
     }
 
     @ViewBuilder private func destination(_ r: Route) -> some View {

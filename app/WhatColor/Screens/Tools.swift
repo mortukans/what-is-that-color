@@ -120,6 +120,7 @@ struct SettingsView: View {
                 LabeledContent("Version", value: Self.version)
             } footer: { Text("Camera readings vary with light and materials. For paint or print matching, compare against a physical sample.") }
         }
+        .contentMargins(.bottom, 96, for: .scrollContent)
         .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
     }
     static var version: String {

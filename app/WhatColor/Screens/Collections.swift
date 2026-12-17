@@ -34,6 +34,7 @@ struct FavoritesView: View {
                 }
             }
         }
+        .contentMargins(.bottom, 96, for: .scrollContent)
         .navigationTitle("Favorites")
         .searchable(text: $query, prompt: "Search name, family or HEX")
         .toolbar {
@@ -71,8 +72,14 @@ struct FavoritesView: View {
                 .overlay(alignment: .topTrailing) {
                     if selecting {
                         let n = selection.firstIndex(of: f.tone.hex)
-                        ZStack { Circle().fill(n != nil ? Color.ink : .white.opacity(0.7)); if let n { Text("\(n + 1)").font(.footnote.bold()).foregroundStyle(Color.onInk) } }
-                            .frame(width: 26, height: 26).overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2)).padding(6)
+                        ZStack {
+                            if n != nil { Circle().fill(Color.ink) } else { Circle().fill(.black.opacity(0.25)) }
+                            Circle().strokeBorder(.white, lineWidth: 1.5)
+                            if let n { Text("\(n + 1)").font(.footnote.bold()).foregroundStyle(.white) }
+                        }
+                        .frame(width: 26, height: 26)
+                        .overlay(Circle().stroke(.black.opacity(0.35), lineWidth: 0.5).padding(-0.5))
+                        .padding(6)
                     }
                 }
                 .overlay { if selection.contains(f.tone.hex) { RoundedRectangle(cornerRadius: 20).strokeBorder(Color.ink, lineWidth: 2).padding(-4) } }
@@ -109,6 +116,7 @@ struct PalettesView: View {
                 } }.padding(16) }
             }
         }
+        .contentMargins(.bottom, 96, for: .scrollContent)
         .navigationTitle("Palettes")
         .searchable(text: $query, prompt: "Search palettes")
         .toolbar { ToolbarItem(placement: .primaryAction) { Button { router.editor = PaletteDraft(tones: []) } label: { Image(systemName: "plus") }.accessibilityLabel("New palette") } }
@@ -141,6 +149,9 @@ struct PaletteDetailView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             if !p.note.isEmpty { Text(p.note).font(.subheadline).foregroundStyle(Color.labelSecondary) }
                             PaletteStrip(tones: p.tones, height: 150, highlighted: highlighted) { i in withAnimation(.easeOut(duration: 0.12)) { highlighted = i; proxy.scrollTo(i, anchor: .center) } }
+                                .overlay(alignment: .bottomTrailing) {
+                                    FillScreenChip { router.showFill(FillRequest(tones: p.tones, start: highlighted ?? 0, title: p.tones.count > 1 ? p.name : nil)) }.padding(10)
+                                }
                             HStack {
                                 SecondaryButton(title: "Share", symbol: "square.and.arrow.up") { router.export = p.id }
                                 SecondaryButton(title: "Copy All HEX", symbol: "doc.on.doc") { UIPasteboard.general.string = p.tones.map(\.hex).joined(separator: "\n"); store.show(Toast(text: "Copied \(p.tones.count) codes", symbol: "doc.on.doc")) }
@@ -166,6 +177,7 @@ struct PaletteDetailView: View {
                     Button("Delete Palette", role: .destructive) { confirmDelete = true }
                 }
             }
+            .contentMargins(.bottom, 96, for: .scrollContent)
             .navigationTitle(p.name).navigationBarTitleDisplayMode(.large)
             .toolbar { Button("Edit") { router.editor = PaletteDraft(editing: p) } }
             .confirmationDialog("Delete “\(p.name)”?", isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -303,13 +315,21 @@ struct ManualToneSheet: View {
     var add: (Tone) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
-    @State private var lastValid = "#C54B36"
+    @State private var lastValid: String?
     @State private var color = Color(hex: "#C54B36")
     var body: some View {
         let valid = ColorMath.normalize(text)
+        let shown = valid ?? (text.isEmpty ? nil : lastValid)
         NavigationStack {
             Form {
-                SampleFill(tone: Naming.tone(hex: valid ?? lastValid), corner: 16).frame(height: 120).listRowInsets(EdgeInsets())
+                Group {
+                    if let shown { SampleFill(tone: Naming.tone(hex: shown), corner: 16) }
+                    else {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.controlBorder, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
+                            .overlay(Text("Type a HEX or pick a color").font(.subheadline).foregroundStyle(Color.labelSecondary))
+                    }
+                }
+                .frame(height: 120).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 HStack {
                     ColorPicker("Picker", selection: $color, supportsOpacity: false).labelsHidden()
                     TextField("#C54B36", text: $text).font(.body.monospaced()).textInputAutocapitalization(.characters).autocorrectionDisabled()
@@ -317,8 +337,10 @@ struct ManualToneSheet: View {
                 }
                 if !text.isEmpty && valid == nil { Label("Enter a color like #C54B36.", systemImage: "exclamationmark.triangle").foregroundStyle(Color.error).font(.footnote) }
                 else { Text("3 or 6 digits. Opacity isn’t used.").font(.footnote).foregroundStyle(Color.labelSecondary) }
-                Text("\(Naming.tone(hex: valid ?? lastValid).name) · closest name").font(.footnote).foregroundStyle(Color.labelSecondary)
+                if let shown { Text("\(Naming.tone(hex: shown).name) · closest name").font(.footnote).foregroundStyle(Color.labelSecondary) }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color(.systemGroupedBackground))
             .onChange(of: color) { _, c in
                 let r = UIColor(c).cgColor.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil)?.components ?? [0, 0, 0]
                 text = ColorMath.hex(RGB(r[0] * 255, r[1] * 255, r[2] * 255))
@@ -330,6 +352,7 @@ struct ManualToneSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationBackground(Color(.systemGroupedBackground))
     }
 }
 
@@ -373,7 +396,8 @@ struct FavoritePickerSheet: View {
                     HStack { ToneRow(tone: f.tone); if picked.contains(f.tone) { Image(systemName: "checkmark.circle.fill") } }
                 }.foregroundStyle(.primary)
             }
-            .navigationTitle("Favorites").navigationBarTitleDisplayMode(.inline)
+            .contentMargins(.bottom, 96, for: .scrollContent)
+        .navigationTitle("Favorites").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Add \(picked.count)") { add(picked); dismiss() }.disabled(picked.isEmpty) }

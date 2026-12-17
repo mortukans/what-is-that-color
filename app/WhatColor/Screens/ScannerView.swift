@@ -14,6 +14,7 @@ struct ScannerView: View {
     @State private var loupeAt: CGPoint?
     @State private var lens: LensMorph?
     @State private var showTip = true
+    @State private var sheetHeight: CGFloat = 330
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     struct LensMorph: Equatable { var from: CGRect; var to: CGRect; var done = false }
@@ -66,16 +67,33 @@ struct ScannerView: View {
     }
 
     // MARK: Frame
+    /// Where the frozen or imported image may sit: below the top bar, above the results sheet (which overlaps it by 28 pt).
+    private func reviewRegion(_ area: CGRect) -> CGRect {
+        let top: CGFloat = 96
+        let bottom = area.height - (scan.isCropping ? 96 : sheetHeight) + 28
+        return CGRect(x: 0, y: top, width: area.width, height: max(120, bottom - top))
+    }
     private func geometry(_ area: CGRect) -> (rect: CGRect, mirror: Bool) {
         guard let img = scan.image else { return (area, false) }
         let iw = img.size.width, ih = img.size.height
-        let cover = scan.source == .camera
-        let s = (cover ? max(area.width / iw, area.height / ih) : min(area.width / iw, (area.height - 260) / ih)) * scan.zoom
+        let mirror = scan.facing == .front && scan.source == .camera
+        if scan.isLive {
+            // Live: aspect-fill the whole screen, exactly like the camera preview layer.
+            let s = max(area.width / iw, area.height / ih)
+            let w = iw * s, h = ih * s
+            return (CGRect(x: (area.width - w) / 2, y: (area.height - h) / 2, width: w, height: h), mirror)
+        }
+        // Frozen or imported: fit inside the free region so nothing hides behind the sheet; zoom keeps the target centred.
+        let r = reviewRegion(area)
+        let s = min(r.width / iw, r.height / ih) * scan.zoom
         let w = iw * s, h = ih * s
-        let centre = scan.target.map { CGPoint(x: $0.x * s, y: $0.y * s) }
-        var x = (area.width - w) / 2, y = cover ? (area.height - h) / 2 : 110
-        if scan.zoom > 1, let c = centre { x = area.midX - c.x; y = area.midY - 120 - c.y }   // zoom keeps the target in view
-        return (CGRect(x: x, y: y, width: w, height: h), scan.facing == .front && scan.source == .camera)
+        var x = r.midX - w / 2, y = r.midY - h / 2
+        if scan.zoom > 1 {
+            let c = scan.target ?? CGPoint(x: iw / 2, y: ih / 2)
+            x = r.midX - c.x * s; y = r.midY - c.y * s
+            x = min(max(x, r.maxX - w), r.minX); y = min(max(y, r.maxY - h), r.minY)
+        }
+        return (CGRect(x: x, y: y, width: w, height: h), mirror)
     }
     private func toImage(_ p: CGPoint, _ area: CGRect) -> CGPoint? {
         let g = geometry(area), s = g.rect.width / (scan.image?.size.width ?? 1)
@@ -118,45 +136,87 @@ struct ScannerView: View {
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { v in
                 guard !scan.isCropping, let p = toImage(v.location, area) else { return }
-                if scan.isFrozen, v.location.y > area.height - 300 { return }
+                if scan.isFrozen, v.location.y > area.height - sheetHeight { return }
                 scan.retarget(p); loupeAt = v.location; showTip = false
             }
             .onEnded { _ in loupeAt = nil })
-        .simultaneousGesture(MagnifyGesture().onChanged { scan.zoom = min(4, max(1, $0.magnification)) })
+        .simultaneousGesture(MagnifyGesture().onChanged { if scan.isFrozen { scan.zoom = min(4, max(1, $0.magnification)) } })
     }
 
     // MARK: Chrome
-    private var topBar: some View {
-        VStack(spacing: 10) {
-            HStack {
-                if scan.isFrozen {
-                    Button(scan.source == .camera ? "Retake" : "Replace") { if scan.source == .camera { scan.retake() } else { showPicker = true } }
-                        .font(.subheadline.weight(.semibold)).padding(.horizontal, 14).frame(height: 44).glass(Capsule())
-                    Spacer()
-                    Button { scan.beginCrop() } label: { Label("Crop", systemImage: "crop") }.font(.subheadline.weight(.semibold)).padding(.horizontal, 14).frame(height: 44).glass(Capsule())
-                    Button { scan.resetCrop() } label: { Label("Reset", systemImage: "arrow.counterclockwise") }.font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 14).frame(height: 44).glass(Capsule()).disabled(scan.crop == nil)
-                } else {
-                    if scan.camera?.hasTorch == true && scan.facing == .back && scan.cameraState == .ok {
-                        Button { scan.toggleTorch() } label: { Image(systemName: scan.torchOn ? "flashlight.on.fill" : "flashlight.off.fill").frame(width: 44, height: 44) }
-                            .glass(Circle()).accessibilityLabel(scan.torchOn ? "Turn torch off" : "Turn torch on")
+    /// One row: left action, Scene/Spot centred, right action. Dark camera glass so it reads over any photo.
+    @ViewBuilder private var topBar: some View {
+        if !scan.isCropping {
+            VStack(alignment: .leading, spacing: 8) {
+                ZStack {
+                    HStack {
+                        leftAction
+                        Spacer()
+                        rightAction
                     }
-                    Spacer()
-                    NavigationLink(value: Route.settings) { Image(systemName: "gearshape").frame(width: 44, height: 44) }.glass(Circle()).accessibilityLabel("Settings")
+                    Picker("Mode", selection: Binding(get: { scan.mode }, set: { scan.setMode($0) })) {
+                        ForEach(ScanMode.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented).frame(width: 168)
+                    .padding(3).cameraGlass(Capsule())
+                    .sensoryFeedback(.selection, trigger: scan.mode)
+                }
+                if scan.isFrozen {
+                    HStack(spacing: 8) {
+                        Text(scan.crop == nil ? "Full image" : "Selected area").font(.footnote.weight(.medium)).foregroundStyle(.white)
+                        if scan.crop != nil || scan.zoom > 1 {
+                            Button { withAnimation(Motion.undo) { scan.zoom = 1; scan.resetCrop() } } label: {
+                                Label("Reset", systemImage: "arrow.counterclockwise").font(.footnote.weight(.semibold)).padding(.horizontal, 10).frame(height: 30)
+                            }
+                            .cameraGlass(Capsule())
+                        }
+                    }
+                    .padding(.leading, 4)
+                } else if showTip && scan.mode == .scene && scan.cameraState == .ok {
+                    Label("Tap any detail to sample it", systemImage: "eyedropper").font(.footnote.weight(.medium))
+                        .padding(.horizontal, 12).padding(.vertical, 6).cameraGlass(Capsule())
+                        .frame(maxWidth: .infinity)
                 }
             }
             .foregroundStyle(.white)
-            Picker("Mode", selection: Binding(get: { scan.mode }, set: { scan.setMode($0) })) {
-                ForEach(ScanMode.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented).frame(width: 190)
-            .sensoryFeedback(.selection, trigger: scan.mode)
-            if showTip && !scan.isFrozen && scan.mode == .scene {
-                Label("Tap any detail to sample it", systemImage: "eyedropper").font(.footnote.weight(.medium))
-                    .padding(.horizontal, 12).padding(.vertical, 6).background(Color.cameraBacking, in: Capsule()).foregroundStyle(.white)
-            }
+            .environment(\.colorScheme, .dark)
+            .padding(.horizontal, 16).padding(.top, 8)
+            .overlay(alignment: .topTrailing) { if scan.isFrozen { zoomButtons.padding(.top, 8 + 44 + 12).padding(.trailing, 16) } }
         }
-        .padding(.horizontal, 16).padding(.top, 8)
+    }
+
+    @ViewBuilder private var leftAction: some View {
+        if scan.isFrozen {
+            Button(scan.source == .camera ? "Retake" : "Replace") { if scan.source == .camera { scan.retake() } else { showPicker = true } }
+                .font(.subheadline.weight(.semibold)).padding(.horizontal, 14).frame(height: 44).cameraGlass(Capsule())
+        } else if scan.camera?.hasTorch == true && scan.facing == .back && scan.cameraState == .ok {
+            Button { scan.toggleTorch() } label: {
+                Image(systemName: scan.torchOn ? "flashlight.on.fill" : "flashlight.off.fill").frame(width: 44, height: 44)
+                    .foregroundStyle(scan.torchOn ? Color.black : Color.white)
+                    .background(scan.torchOn ? Color.white : Color.clear, in: Circle())
+            }
+            .cameraGlass(Circle()).accessibilityLabel(scan.torchOn ? "Turn torch off" : "Turn torch on")
+        } else {
+            Color.clear.frame(width: 44, height: 44)            // keeps Scene/Spot from shifting
+        }
+    }
+    @ViewBuilder private var rightAction: some View {
+        if scan.isFrozen {
+            Button { scan.beginCrop() } label: { Image(systemName: "crop").frame(width: 44, height: 44) }
+                .cameraGlass(Circle()).accessibilityLabel("Crop")
+        } else {
+            NavigationLink(value: Route.settings) { Image(systemName: "gearshape").frame(width: 44, height: 44) }
+                .cameraGlass(Circle()).accessibilityLabel("Settings")
+        }
+    }
+    private var zoomButtons: some View {
+        VStack(spacing: 10) {
+            Button { withAnimation(Motion.openTone) { scan.zoom = min(4, scan.zoom * 1.5) } } label: { Image(systemName: "plus.magnifyingglass").frame(width: 44, height: 44) }
+                .cameraGlass(Circle()).accessibilityLabel("Zoom in").disabled(scan.zoom >= 4)
+            Button { withAnimation(Motion.openTone) { scan.zoom = max(1, scan.zoom / 1.5) } } label: { Image(systemName: "minus.magnifyingglass").frame(width: 44, height: 44) }
+                .cameraGlass(Circle()).accessibilityLabel("Zoom out").disabled(scan.zoom <= 1)
+        }
+        .foregroundStyle(.white).environment(\.colorScheme, .dark)
     }
 
     @ViewBuilder private func bottom(in area: CGRect) -> some View {
@@ -164,14 +224,16 @@ struct ScannerView: View {
             HStack { SecondaryButton(title: "Cancel") { scan.cancelCrop() }; PrimaryButton(title: "Apply") { scan.applyCrop() } }.padding(16)
         } else if scan.isFrozen, let r = scan.result {
             SceneResultsSheet(scan: scan, result: r, openTone: openTone, startPalette: startPalette)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in withAnimation(Motion.openTone) { sheetHeight = h } }
         } else if scan.isLive && scan.cameraState == .ok {
             VStack(spacing: 14) {
                 let tone = scan.mode == .spot ? scan.reading : scan.result?.lead?.tone
                 LiveReadout(tone: tone, detail: scan.mode == .spot ? "\(scan.size.pixels) × \(scan.size.pixels) px" : "About \(scan.result?.lead?.share ?? 0)%",
+                            strip: scan.mode == .scene ? Array((scan.result?.tones ?? []).prefix(4).map(\.tone)) : [],
                             isFavorite: tone.map { store.isFavorite($0.hex) } ?? false,
                             onFavorite: { if let tone { store.toggleFavorite(tone, source: .camera) } })
                 HStack {
-                    Button { showPicker = true } label: { Image(systemName: "photo.on.rectangle").frame(width: 48, height: 48) }.glass(Circle()).accessibilityLabel("Choose photo")
+                    Button { showPicker = true } label: { Image(systemName: "photo.on.rectangle").font(.system(size: 22)).frame(width: 48, height: 48) }.cameraGlass(Circle()).accessibilityLabel("Choose photo")
                     Spacer()
                     Button {
                         let c = CGPoint(x: area.midX, y: area.height - 150)
@@ -184,9 +246,9 @@ struct ScannerView: View {
                     .accessibilityLabel("Freeze frame").sensoryFeedback(.impact(weight: .heavy), trigger: scan.isFrozen)
                     .disabled(scan.image == nil)
                     Spacer()
-                    Button { scan.flip() } label: { Image(systemName: "arrow.triangle.2.circlepath.camera").frame(width: 48, height: 48) }.glass(Circle()).accessibilityLabel("Switch camera")
+                    Button { scan.flip() } label: { Image(systemName: "arrow.triangle.2.circlepath.camera").font(.system(size: 22)).frame(width: 48, height: 48) }.cameraGlass(Circle()).accessibilityLabel("Switch camera")
                 }
-                .foregroundStyle(.white).padding(.horizontal, 24)
+                .foregroundStyle(.white).environment(\.colorScheme, .dark).padding(.horizontal, 24)
             }
             .padding(.horizontal, 16).padding(.bottom, 8)
         }

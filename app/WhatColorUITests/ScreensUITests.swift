@@ -44,6 +44,8 @@ final class ScreensUITests: XCTestCase {
         Shot.save(app, "02b_scan_spot_live")
         app.buttons["Freeze frame"].tap(); settle(1.5)
         Shot.save(app, "06_spot_inspector_frozen")
+        app.buttons["Zoom in"].tap(); settle(0.8)
+        Shot.save(app, "06b_spot_zoomed")
         app.buttons["Scene"].tap(); settle(1)
         Shot.save(app, "05_scene_results")
         app.buttons["Crop"].tap(); settle(0.8)
@@ -88,5 +90,56 @@ final class ScreensUITests: XCTestCase {
         app.staticTexts["Café Window"].firstMatch.tap(); settle()
         app.buttons["Share"].firstMatch.tap(); settle(1.5)
         Shot.save(app, "16_export_card")
+    }
+
+    // MARK: Round 3 asks
+
+    func test07_FillScreen() {
+        let app = launch(["-tab", "favorites"])
+        XCTAssertTrue(app.navigationBars["Favorites"].waitForExistence(timeout: 15))
+        app.staticTexts["Tomato Red"].firstMatch.tap(); settle()
+        app.buttons["Fill screen"].firstMatch.tap(); settle(0.45)
+        Shot.save(app, "19a_fill_screen_pour")
+        settle(1.2)
+        Shot.save(app, "19b_fill_screen_tone")
+        app.buttons["Done"].tap(); settle()
+        app.tabBars.buttons["Palettes"].tap(); settle()
+        app.staticTexts["Sunday in Riga"].firstMatch.tap(); settle()
+        app.buttons["Fill screen"].firstMatch.tap(); settle(1.6)
+        app.swipeLeft(); settle(1)
+        Shot.save(app, "19c_fill_screen_palette")
+    }
+
+    func test08_CameraStates() {
+        var app = launch(["-cameraState", "notDetermined"])
+        settle(2)
+        Shot.save(app, "02c_camera_not_asked")
+        app.terminate()
+        app = launch(["-cameraState", "denied"])
+        settle(2)
+        Shot.save(app, "02d_camera_denied")
+    }
+
+    func test09_DarkMode() {
+        let app = launch(["-appearance", "dark", "-tab", "favorites"])
+        XCTAssertTrue(app.navigationBars["Favorites"].waitForExistence(timeout: 15))
+        settle(); Shot.save(app, "dark_08_favorites")
+        app.staticTexts["Tomato Red"].firstMatch.tap(); settle()
+        Shot.save(app, "dark_07_tone_detail")
+        app.tabBars.buttons["Palettes"].tap(); settle()
+        Shot.save(app, "dark_10_palettes")
+        app.tabBars.buttons["Scan"].tap(); settle(1.5)
+        app.buttons["Freeze frame"].tap(); settle(1.5)
+        Shot.save(app, "dark_05_scene_results")
+    }
+
+    func test10_LargestText() {
+        let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "-tab", "favorites"])
+        XCTAssertTrue(app.navigationBars["Favorites"].waitForExistence(timeout: 15))
+        settle(); Shot.save(app, "ax_08_favorites")
+        app.tabBars.buttons["Scan"].tap(); settle(1.5)
+        Shot.save(app, "ax_02_scan_live")
+        app.buttons["Freeze frame"].tap(); settle(1.5)
+        Shot.save(app, "ax_05_scene_results")
     }
 }

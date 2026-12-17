@@ -69,6 +69,27 @@ struct GlassBackground: ViewModifier {
         }
     }
 }
+/// Dark glass for chrome over the camera feed or a photo: stays legible over white walls and pale skies.
+struct CameraGlass: ViewModifier {
+    var shape: AnyShape
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    func body(content: Content) -> some View {
+        if reduceTransparency {
+            content.background(Color(white: 0.11), in: shape)
+        } else {
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                content.glassEffect(.regular.tint(.black.opacity(0.4)), in: shape)
+            } else {
+                content.background(Color.black.opacity(0.46), in: shape).background(.ultraThinMaterial, in: shape)
+            }
+            #else
+            content.background(Color.black.opacity(0.46), in: shape).background(.ultraThinMaterial, in: shape)
+            #endif
+        }
+    }
+}
 extension View {
     func glass<S: Shape>(_ s: S) -> some View { modifier(GlassBackground(shape: AnyShape(s))) }
+    func cameraGlass<S: Shape>(_ s: S) -> some View { modifier(CameraGlass(shape: AnyShape(s))).environment(\.colorScheme, .dark) }
 }
