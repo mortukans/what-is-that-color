@@ -39,7 +39,7 @@ final class ScanSession {
     /// Live frames come from a real camera (false in the simulator, where a still photo stands in).
     var hasRealCamera: Bool { camera != nil }
 
-    static func currentAuthorization() -> CameraState {
+    nonisolated static func currentAuthorization() -> CameraState {
         if LaunchConfig.uiTest { return .ok }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized: return .ok
