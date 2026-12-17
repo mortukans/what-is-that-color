@@ -98,7 +98,7 @@ enum Naming {
 }
 
 /// VoiceOver phrasing: “Tomato Red, red family, 12 percent, favorite”. The code is a separate element.
-func accessibilityLabel(_ t: Tone, share: Int? = nil, favorite: Bool = false) -> String {
+func toneAccessibilityLabel(_ t: Tone, share: Int? = nil, favorite: Bool = false) -> String {
     var p = [t.name, "\(t.family) family"]
     if let share { p.append("\(share) percent") }
     if favorite { p.append("favorite") }

@@ -63,7 +63,7 @@ struct FavoritesView: View {
         } label: { c() }
         .buttonStyle(.plain)
         .sensoryFeedback(.selection, trigger: selection)
-        .accessibilityLabel(accessibilityLabel(f.tone, favorite: true) + (selection.contains(f.tone.hex) ? ", selected \(selection.firstIndex(of: f.tone.hex)! + 1)" : ""))
+        .accessibilityLabel(toneAccessibilityLabel(f.tone, favorite: true) + (selection.contains(f.tone.hex) ? ", selected \(selection.firstIndex(of: f.tone.hex)! + 1)" : ""))
     }
     private func tile(_ f: Favorite) -> some View {
         VStack(alignment: .leading, spacing: 4) {

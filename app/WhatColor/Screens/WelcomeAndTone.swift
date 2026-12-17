@@ -45,7 +45,7 @@ struct ToneDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 SampleFill(tone: tone, corner: 0).frame(height: 240)
-                    .accessibilityLabel(accessibilityLabel(tone, favorite: store.isFavorite(tone.hex)))
+                    .accessibilityLabel(toneAccessibilityLabel(tone, favorite: store.isFavorite(tone.hex)))
                 VStack(alignment: .leading, spacing: 4) {
                     TextField("Add a nickname", text: $nickname).font(.subheadline)
                     Text("Closest name").font(.caption).foregroundStyle(Color.labelSecondary)
