@@ -131,7 +131,7 @@ struct ToneRow: View {
         }
         .frame(minHeight: 48)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityLabel(tone, share: share, favorite: isFavorite))
+        .accessibilityLabel(toneAccessibilityLabel(tone, share: share, favorite: isFavorite))
     }
 }
 
@@ -149,7 +149,7 @@ struct CoverageStrip: View {
                         .frame(width: geo.size.width * CGFloat(t.share) / 100)
                         .overlay { if highlighted == i { Rectangle().strokeBorder(Color.ink, lineWidth: 2) } }
                         .contentShape(Rectangle()).onTapGesture { onTap(i) }
-                        .accessibilityLabel(accessibilityLabel(t.tone, share: t.share))
+                        .accessibilityLabel(toneAccessibilityLabel(t.tone, share: t.share))
                 }
                 if result.other > 0 {
                     Rectangle().fill(.fill.tertiary).overlay(Text("···").font(.caption2).foregroundStyle(.secondary))
