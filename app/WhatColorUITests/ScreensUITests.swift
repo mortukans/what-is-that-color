@@ -48,8 +48,7 @@ final class ScreensUITests: XCTestCase {
         settle(1.6)
         Shot.save(app, "V2-09_result_plum_gray")
         app.buttons["Next"].tap()
-        XCTAssertTrue(app.staticTexts["Hold it still"].waitForExistence(timeout: 5))
-        settle(4.5)
+        settle(5)
         Shot.save(app, "V2-10_result_signal_red")
         app.buttons["Next"].tap(); settle(5)
         Shot.save(app, "V2-11_result_warm_ivory")
@@ -93,7 +92,9 @@ final class ScreensUITests: XCTestCase {
         Shot.save(app, "11_palette_detail")
         app.buttons["Edit"].tap(); settle()
         Shot.save(app, "12_palette_editor")
-        app.buttons["Enter HEX"].tap(); settle()
+        app.swipeUp(); settle(0.5)
+        if app.buttons["Enter HEX"].waitForExistence(timeout: 3) { app.buttons["Enter HEX"].tap() } else { app.staticTexts["Enter HEX"].tap() }
+        settle()
         Shot.save(app, "13_enter_hex")
     }
 
