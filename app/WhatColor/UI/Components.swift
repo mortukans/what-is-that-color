@@ -100,6 +100,7 @@ struct LiveReadout: View {
         .padding(12)
         .foregroundStyle(.white)
         .cameraGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "Read current color", onReadAloud)
     }
