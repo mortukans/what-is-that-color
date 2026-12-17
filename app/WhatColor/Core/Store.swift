@@ -62,6 +62,7 @@ final class AppStore {
         if LaunchConfig.uiTest {
             if LaunchConfig.args.contains("-seed") { seed() }
             hasCompletedWelcome = !LaunchConfig.args.contains("-welcome")
+            if let a = LaunchConfig.value("-appearance"), let v = AppearanceSetting(rawValue: a.capitalized) { settings.appearance = v }
             return
         }
         load()
@@ -72,7 +73,9 @@ final class AppStore {
         favorites = [Favorite(tone: f["tomato"]!, source: .camera), Favorite(tone: f["mist"]!, source: .photo),
                      Favorite(tone: f["bay"]!, source: .camera), Favorite(tone: f["ivory"]!, source: .camera)]
         let cafe = [f["ivory"]!, f["bay"]!, f["tomato"]!, f["espresso"]!]
-        palettes = [Palette(name: "Café Window", tones: cafe, roles: Naming.autoRoles(cafe))]
+        let riga = [f["tomato"]!, f["bay"]!, f["mist"]!]
+        palettes = [Palette(name: "Sunday in Riga", note: "Old Town, late afternoon.", tones: riga, roles: Naming.autoRoles(riga)),
+                    Palette(name: "Café Window", tones: cafe, roles: Naming.autoRoles(cafe))]
     }
 
     // MARK: Favorites

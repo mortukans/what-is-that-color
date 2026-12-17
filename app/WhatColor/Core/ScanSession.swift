@@ -40,7 +40,9 @@ final class ScanSession {
     var hasRealCamera: Bool { camera != nil }
 
     nonisolated static func currentAuthorization() -> CameraState {
-        if LaunchConfig.uiTest { return .ok }
+        if LaunchConfig.uiTest {
+            switch LaunchConfig.value("-cameraState") { case "denied": return .denied; case "notDetermined": return .notDetermined; default: return .ok }
+        }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized: return .ok
         case .denied: return .denied

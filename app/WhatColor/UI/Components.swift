@@ -69,6 +69,8 @@ struct SampleLoupe: View {
 struct LiveReadout: View {
     let tone: Tone?
     var detail: String
+    /// Scene: the top scene colours, so people see Scene reads the whole frame (not the centre).
+    var strip: [Tone] = []
     var isFavorite: Bool
     var onFavorite: () -> Void
     var onReadAloud: () -> Void = {}
@@ -83,6 +85,13 @@ struct LiveReadout: View {
                     Text(tone?.hex ?? "—").font(.footnote.monospaced()).accessibilityLabel("Code \(tone?.hex ?? "none")")
                     Text(detail).font(.footnote).foregroundStyle(.white.opacity(0.8))
                 }
+                if strip.count > 1 {
+                    HStack(spacing: 0) { ForEach(Array(strip.enumerated()), id: \.offset) { _, t in Rectangle().fill(t.color) } }
+                        .frame(width: 110, height: 8).clipShape(Capsule())
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 0.5))
+                        .padding(.top, 4).accessibilityHidden(true)
+                        .transaction { $0.animation = nil }
+                }
             }
             .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
             .animation(.linear(duration: 0.12), value: tone?.hex)
@@ -90,8 +99,7 @@ struct LiveReadout: View {
         }
         .padding(12)
         .foregroundStyle(.white)
-        .background(Color.cameraBacking, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .glass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .cameraGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "Read current color", onReadAloud)
     }

@@ -40,11 +40,17 @@ struct ToneDetailView: View {
     @Environment(Router.self) private var router
     let tone: Tone
     @State private var nickname = ""
+    /// The header runs under the status bar: 240 pt of colour below it.
+    private var topInset: CGFloat {
+        (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.safeAreaInsets.top ?? 59
+    }
     var body: some View {
         let rgb = tone.rgb, hsl = ColorMath.hsl(rgb)
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                SampleFill(tone: tone, corner: 0).frame(height: 240)
+                SampleFill(tone: tone, corner: 0).frame(height: 240 + topInset)
+                    .overlay(alignment: .bottomTrailing) { FillScreenChip { router.showFill(FillRequest(tones: [tone])) }.padding(12) }
+                    .onTapGesture(count: 2) { router.showFill(FillRequest(tones: [tone])) }
                     .accessibilityLabel(toneAccessibilityLabel(tone, favorite: store.isFavorite(tone.hex)))
                 VStack(alignment: .leading, spacing: 4) {
                     TextField("Add a nickname", text: $nickname).font(.subheadline)
@@ -70,7 +76,7 @@ struct ToneDetailView: View {
                     Text("Generated values — not measured.").font(.footnote).foregroundStyle(Color.labelSecondary)
                 }
                 Text("Camera readings vary with light. For paint or print matching, compare against a physical sample.").font(.footnote).foregroundStyle(Color.labelSecondary).padding(.horizontal, 16)
-                Color.clear.frame(height: 70)
+                Color.clear.frame(height: 150)
             }
         }
         .background(Color(.systemGroupedBackground))
@@ -85,7 +91,7 @@ struct ToneDetailView: View {
     }
     private func contrastTile(_ label: String, _ fg: RGB) -> some View {
         let r = ColorMath.contrast(fg, tone.rgb)
-        return VStack(alignment: .leading, spacing: 2) { Text(label).font(.headline); Text(String(format: "%.2f : 1", r)).font(.caption.monospacedDigit()) }
+        return VStack(alignment: .leading, spacing: 2) { Text(label).font(.headline); Text(String(format: "%.2f : 1 · %@", r, r >= 4.5 ? "passes" : "fails")).font(.footnote.monospacedDigit()) }
             .foregroundStyle(Color(fg)).padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(tone.color, in: RoundedRectangle(cornerRadius: 12)).overlay { if ColorMath.needsHairline(tone.rgb) { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.controlBorder.opacity(0.5), lineWidth: 0.5) } }
             .accessibilityElement(children: .ignore).accessibilityLabel("\(label) text, contrast \(String(format: "%.2f", r)) to 1, \(r >= 4.5 ? "passes" : "fails") for normal text")
