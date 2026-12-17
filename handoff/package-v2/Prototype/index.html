@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>What is that color? — V2 · Hold it up</title>
+<style>
+/* V2 — “the screen becomes the colour”. Chrome is type and a hairline; the colour is the interface. */
+:root{--font:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,"DejaVu Sans Mono",monospace}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{background:#D9D6CF;font-family:var(--font);color:#15191E;display:flex;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.panel{width:300px;padding:22px 20px;display:flex;flex-direction:column;gap:14px;overflow:auto;background:#F5F3EF;border-right:1px solid #CFCAC1}
+.panel h1{font-size:17px;font-weight:700}.panel p{font-size:12.5px;line-height:1.45;color:#4A4E55}
+.panel h2{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#6A6E74;margin-top:6px}
+.obj{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;background:#fff;text-align:left;font-size:13px;font-weight:600;min-height:44px}
+.obj i{width:26px;height:26px;border-radius:7px;flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+.obj span{font-family:var(--mono);font-weight:500;color:#6A6E74;margin-left:auto;font-size:11.5px}
+.obj:focus-visible,.pbtn:focus-visible{outline:2px solid #15191E}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.pbtn{padding:8px 12px;border-radius:10px;background:#E8E4DC;font-size:12.5px;font-weight:600;min-height:36px}
+.pbtn.on{background:#15191E;color:#fff}
+.stage{flex:1;display:flex;align-items:center;justify-content:center;min-width:0}
+/* phone */
+.phone{width:393px;height:min(852px,calc(100dvh - 32px));border-radius:54px;position:relative;overflow:hidden;box-shadow:0 0 0 11px #0D0F12,0 30px 70px rgba(0,0,0,.35);background:var(--c,#ECEAF2);color:var(--ink,#15191E);user-select:none;-webkit-user-select:none;transition:background-color 0s}
+.phone.flash{transition:background-color .15s linear}
+.island{position:absolute;top:11px;left:50%;width:124px;height:36px;margin-left:-62px;border-radius:20px;background:#000;z-index:30}
+/* the lens: the camera emits light — brand ring becomes a halo under the island */
+.halo{position:absolute;top:-110px;left:50%;width:360px;height:230px;margin-left:-180px;border-radius:50%;background:radial-gradient(closest-side,rgba(255,255,255,.95),rgba(255,255,255,.55) 45%,rgba(255,255,255,0) 100%);z-index:3;pointer-events:none;opacity:var(--halo,.9);transition:opacity .4s}
+.status{position:absolute;top:16px;left:30px;right:30px;display:flex;justify-content:space-between;font-weight:600;font-size:15px;z-index:31;pointer-events:none}
+.status b{font-weight:600}
+svg.flood{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none}
+.center{position:absolute;left:0;right:0;top:44%;display:flex;flex-direction:column;align-items:center;gap:12px;z-index:5;text-align:center;padding:0 40px}
+.say{font-size:17px;font-weight:500;letter-spacing:-.01em;min-height:22px;transition:opacity .12s}
+.sub{font-size:13px;line-height:1.4;opacity:.62;max-width:260px}
+.track{width:132px;height:1.5px;background:currentColor;opacity:.18;position:relative;border-radius:1px}
+.fill{position:absolute;left:0;top:0;bottom:0;width:0;background:currentColor;border-radius:1px}
+.trackwrap{position:relative;width:132px;height:1.5px}
+.trackwrap .track{position:absolute;inset:0}.trackwrap .fill{opacity:.9}
+.bottom{position:absolute;left:0;right:0;bottom:34px;z-index:8;display:flex;flex-direction:column;gap:8px;padding:0 16px}
+.hex{padding:0 8px;font-family:var(--mono);font-size:44px;font-weight:600;letter-spacing:-.03em;line-height:1}
+.meta{padding:0 8px 14px;font-size:12.5px;line-height:1.35;opacity:.72}
+.acts{display:flex;gap:8px}
+.act{flex:1;min-height:48px;border-radius:24px;font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:6px;background:var(--chip,rgba(0,0,0,.08));color:inherit}
+.act.p{background:var(--ink);color:var(--c)}
+.act svg{width:18px;height:18px}
+.top{position:absolute;top:60px;left:16px;right:16px;display:flex;justify-content:space-between;align-items:center;z-index:8}
+.ib{width:44px;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;background:var(--chip,rgba(0,0,0,.08))}
+.ib svg{width:20px;height:20px}
+.pill{font-size:12px;font-weight:600;padding:6px 12px;border-radius:14px;background:var(--chip,rgba(0,0,0,.08))}
+/* session strip: the colours you held up today, as a stack on the trailing edge */
+.strip{position:absolute;right:16px;top:118px;display:flex;flex-direction:column;gap:5px;z-index:8}
+.strip button{width:22px;height:22px;border-radius:6px;box-shadow:0 0 0 1px var(--hair,rgba(0,0,0,.18))}
+.strip button.cur{box-shadow:0 0 0 2px var(--ink)}
+/* Today sheet */
+.today{position:absolute;inset:0;z-index:40;background:#0E0F11;color:#fff;transform:translateY(100%);transition:transform .32s cubic-bezier(.2,.9,.3,1);display:flex;flex-direction:column}
+.today.open{transform:none}
+.today header{padding:62px 20px 12px;display:flex;align-items:flex-end;justify-content:space-between}
+.today h3{font-size:28px;font-weight:700;letter-spacing:-.01em}
+.bands{flex:1;overflow:auto;display:flex;flex-direction:column}
+.band{min-height:112px;padding:16px 20px;display:flex;flex-direction:column;justify-content:flex-end;text-align:left}
+.band b{font-family:var(--mono);font-size:24px;font-weight:600;letter-spacing:-.02em}
+.band span{font-size:12px;opacity:.75;margin-top:2px}
+.today footer{padding:12px 16px 34px;display:flex;gap:8px;background:#0E0F11}
+.today .act{background:#26282C;color:#fff}.today .act.p{background:#fff;color:#0E0F11}
+.toast{position:absolute;top:60px;left:50%;transform:translateX(-50%);z-index:45;font-size:13px;font-weight:600;padding:9px 14px;border-radius:18px;background:var(--ink);color:var(--c);opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
+.toast.on{opacity:1}
+.hidden{display:none!important}
+.cam{position:absolute;right:-1px;top:0;width:1px;height:1px;opacity:0}
+.rm .phone.flash{transition:background-color .2s linear}
+@media (max-width:860px){.panel{display:none}.phone{width:100vw;height:100dvh;border-radius:0;box-shadow:none}}
+</style>
+</head>
+<body>
+<aside class="panel" aria-label="Prototype controls">
+  <h1>V2 · Hold it up</h1>
+  <p>The screen is the light and the result. Hold an object close to the front camera: the screen lights it white, then goes dark to read the room, and the difference is the object’s own colour. The colour pours out of the camera until it fills the display.</p>
+  <h2>Hold something up (simulated)</h2>
+  <div class="col" id="objs" style="display:flex;flex-direction:column;gap:6px"></div>
+  <h2>Or use this device’s camera</h2>
+  <div class="row"><button class="pbtn" id="realcam">Use camera</button></div>
+  <p id="camnote" style="font-size:11.5px">Works where the browser allows camera access. Frames stay on this device.</p>
+  <h2>View</h2>
+  <div class="row"><button class="pbtn" id="rmbtn">Reduce Motion</button><button class="pbtn" id="resetbtn">Reset</button></div>
+  <p style="font-size:11.5px">Space = hold up the next sample. Tap the coloured screen for actions.</p>
+</aside>
+<main class="stage">
+<div class="phone" id="phone" role="application" aria-label="What is that color? V2">
+  <div class="halo" aria-hidden="true"></div>
+  <svg class="flood" id="flood" aria-hidden="true" preserveAspectRatio="none"><defs><filter id="rim" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="6"/></filter></defs><path id="rimp" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="10" filter="url(#rim)"/><path id="fillp"/></svg>
+  <div class="island" aria-hidden="true"></div>
+  <div class="status" aria-hidden="true"><b>9:41</b><b>●●● ▮</b></div>
+  <div class="top hidden" id="top">
+    <button class="ib" id="todayBtn" aria-label="Today’s colors"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="4" width="16" height="4" rx="1.5"/><rect x="4" y="10" width="16" height="4" rx="1.5"/><rect x="4" y="16" width="16" height="4" rx="1.5"/></svg></button>
+    <span class="pill" id="pill">Held up · front camera</span>
+    <button class="ib" id="flipBtn" aria-label="Measure a wall or large surface with the rear camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><path d="M9 13a3 3 0 0 0 5.5 1.5M15 13a3 3 0 0 0-5.5-1.5"/></svg></button>
+  </div>
+  <div class="strip" id="strip" aria-label="Today’s colors"></div>
+  <div class="center" id="center" aria-live="polite">
+    <p class="say" id="say">Hold something over the camera</p>
+    <div class="trackwrap" id="trackwrap" aria-hidden="true"><div class="track"></div><div class="fill" id="fill"></div></div>
+    <p class="sub" id="sub">Bring it close — about a hand’s width. The screen will light it.</p>
+  </div>
+  <div class="bottom">
+  <p class="hex hidden" id="hex"></p>
+  <p class="meta hidden" id="meta"></p>
+  <div class="acts hidden" id="acts">
+    <button class="act" id="copyBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>Copy</button>
+    <button class="act" id="saveBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span>Save</span></button>
+    <button class="act p" id="nextBtn">Next</button>
+  </div>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <section class="today" id="today" aria-label="Today" aria-hidden="true">
+    <header><h3>Today</h3><button class="pill" id="closeToday" style="background:#26282C;color:#fff">Done</button></header>
+    <div class="bands" id="bands"></div>
+    <footer><button class="act" id="clearToday">Clear</button><button class="act p" id="paletteBtn">Make palette</button></footer>
+  </section>
+  <video class="cam" id="video" playsinline muted></video>
+</div>
+</main>
+<script>
+"use strict";
+/* ---------- colour helpers (sRGB, WCAG) ---------- */
+const hexToRgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const lin=c=>{c/=255;return c<=.04045?c/12.92:Math.pow((c+.055)/1.055,2.4)};
+const lum=h=>{const[r,g,b]=hexToRgb(h).map(lin);return .2126*r+.7152*g+.0722*b};
+const contrast=(a,b)=>{const x=lum(a),y=lum(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+const onColor=h=>contrast(h,"#FFFFFF")>=contrast(h,"#111113")?"#FFFFFF":"#111113";
+const rgbHex=(r,g,b)=>"#"+[r,g,b].map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,"0")).join("").toUpperCase();
+/* ---------- sample objects (simulated front-camera readings) ---------- */
+const OBJECTS=[
+ {name:"Navy jumper",hex:"#403C45",tone:"Plum Gray",kind:"Fabric"},
+ {name:"Red ribbon",hex:"#F01C2E",tone:"Signal Red",kind:"Satin"},
+ {name:"Café cup",hex:"#C54B36",tone:"Tomato Red",kind:"Ceramic"},
+ {name:"Linen napkin",hex:"#F3E9D7",tone:"Warm Ivory",kind:"Linen"},
+ {name:"Window frame",hex:"#426B83",tone:"Bay Blue",kind:"Painted wood"},
+ {name:"Sage leaf",hex:"#8FB8A5",tone:"Pale Weathered Copper Patina Green",kind:"Leaf"},
+ {name:"Too far away",hex:null,fail:"far"},
+ {name:"Very dark room",hex:null,fail:"dark"},
+];
+const $=s=>document.querySelector(s), phone=$("#phone");
+const S={c:"#ECEAF2",busy:false,rm:matchMedia("(prefers-reduced-motion: reduce)").matches,today:[],cur:null,saved:new Set(),real:null};
+/* ---------- paint ---------- */
+function setColor(hex){S.c=hex;const ink=onColor(hex);phone.style.setProperty("--c",hex);phone.style.setProperty("--ink",ink);
+  phone.style.setProperty("--chip",ink==="#FFFFFF"?"rgba(255,255,255,.16)":"rgba(0,0,0,.08)");phone.style.setProperty("--hair",ink==="#FFFFFF"?"rgba(255,255,255,.35)":"rgba(0,0,0,.2)");
+  phone.style.setProperty("--halo",hex==="#FFFFFF"||hex==="#0B0B0C"||hex==="#ECEAF2"?.9:(lum(hex)>.6?.35:.5));}
+function say(t,sub=""){ $("#say").textContent=t;$("#sub").textContent=sub;$("#sub").classList.toggle("hidden",!sub); }
+function progress(p,ms=0){const f=$("#fill");f.style.transition=ms?`width ${ms}ms linear`:"none";f.style.width=(p*100)+"%";}
+function showResult(on){["#hex","#meta","#acts","#top"].forEach(s=>$(s).classList.toggle("hidden",!on));$("#trackwrap").classList.toggle("hidden",on);}
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+function toast(t){const e=$("#toast");e.textContent=t;e.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove("on"),1400);}
+/* flash: the screen IS the light. Fast but not instant (photosensitivity), longer under Reduce Motion */
+async function flash(hex,ms){phone.classList.add("flash");setColor(hex);await wait(ms);phone.classList.remove("flash");}
+/* ---------- the flood: colour pours out of the camera. Shape moves; the colour is exact from frame 0 ---------- */
+function floodPath(t,W,H){ // t 0..1
+  const e=t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2, cx=W/2;
+  const base=-40+e*(H+180), amp=Math.sin(Math.min(1,t*1.6)*Math.PI)*(170)+40*(1-t), sig=40+e*W*.9;
+  let d=`M0,0 L${W},0 `; const pts=[];
+  for(let x=W;x>=0;x-=6){const g=Math.exp(-Math.pow((x-cx)/sig,2));
+    const wob=Math.sin(x/37+t*9)*12*(1-t)+Math.sin(x/19-t*14)*6*(1-t)+Math.sin(x/71-t*5)*18*Math.sin(t*Math.PI);
+    pts.push([x,Math.max(0,base+amp*g+wob*g*1.4+ (t<.18?(-60*(1-g)):0))]);}
+  pts.forEach(([x,y])=>d+=`L${x},${y.toFixed(1)} `); return {d:d+"Z",edge:"M"+pts.map(p=>p[0]+","+p[1].toFixed(1)).join(" L")};
+}
+function flood(hex,ms=1150){return new Promise(res=>{
+  const svg=$("#flood"),W=phone.clientWidth,H=phone.clientHeight;svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+  const fp=$("#fillp"),rp=$("#rimp");fp.setAttribute("fill",hex);
+  if(S.rm){fp.setAttribute("d",`M0,0H${W}V${H}H0Z`);fp.style.opacity=0;fp.style.transition="opacity .2s";requestAnimationFrame(()=>fp.style.opacity=1);
+    setTimeout(()=>{setColor(hex);fp.removeAttribute("d");fp.style.transition="";res();},220);return;}
+  fp.style.opacity=1;const t0=performance.now();
+  (function step(now){const t=Math.min(1,(now-t0)/ms),p=floodPath(t,W,H);fp.setAttribute("d",p.d);rp.setAttribute("d",p.edge);rp.style.opacity=t<.9?1:(1-t)*10;
+    if(t<1)requestAnimationFrame(step);else{setColor(hex);fp.removeAttribute("d");rp.removeAttribute("d");res();}})(t0);
+});}
+/* ---------- the reading ritual ---------- */
+async function holdUp(o){
+  if(S.busy)return;S.busy=true;closeToday();showResult(false);
+  const prev=S.c;$("#center").style.top="44%";
+  say("Hold it still");progress(0);await wait(30);progress(1,900);await wait(950);
+  if(o.fail==="far"){progress(0);say("Bring it closer","It needs to cover the camera. About a hand’s width away.");S.busy=false;return;}
+  say("Lighting it");progress(.33);await flash("#FFFFFF",S.rm?380:260);await wait(380);
+  say("Reading the room");progress(.66);await flash("#0B0B0C",S.rm?380:200);await wait(420);
+  if(o.fail==="dark"){await flash(prev,200);progress(0);say("Too much light around it","Move away from the window or lamp, or cup your hand around it.");S.busy=false;return;}
+  say("Reading its color");progress(.9);await flash("#FFFFFF",S.rm?300:180);await wait(380);
+  let hex=o.hex; if(o.real){hex=o.real();}
+  say("Got it");progress(1);await wait(160);
+  $("#center").style.opacity=0;
+  await flood(hex);
+  const item={hex,name:o.tone||"Your color",kind:o.kind||"Held up",at:new Date()};S.today.unshift(item);S.cur=item;
+  renderResult();$("#center").style.opacity=1;$("#center").style.top="40%";say("Hold up the next thing");$("#trackwrap").classList.add("hidden");
+  S.busy=false;
+}
+function renderResult(){const it=S.cur;if(!it)return;showResult(true);
+  $("#hex").textContent=it.hex;$("#meta").textContent=`${it.name} · ${it.kind} · ${it.at.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})} · held up`;
+  $("#saveBtn span").textContent=S.saved.has(it.hex)?"Saved":"Save";
+  $("#hex").setAttribute("aria-label",`${it.name}, code ${it.hex.slice(1).split("").join(" ")}`);
+  $("#strip").innerHTML=S.today.map((t,i)=>[t,i]).filter(([t])=>t!==it).slice(0,7).map(([t,i])=>`<button style="background:${t.hex}" data-i="${i}" aria-label="Show ${t.name} ${t.hex}"></button>`).join("");
+}
+/* ---------- Today ---------- */
+function openToday(){const b=$("#bands");b.innerHTML=S.today.map(t=>`<button class="band" style="background:${t.hex};color:${onColor(t.hex)}" aria-label="${t.name} ${t.hex}"><b>${t.hex}</b><span>${t.name} · ${t.kind} · ${t.at.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</span></button>`).join("")||`<p style="padding:20px;opacity:.7">Nothing yet. Hold something up.</p>`;
+  $("#today").classList.add("open");$("#today").setAttribute("aria-hidden","false");}
+function closeToday(){$("#today").classList.remove("open");$("#today").setAttribute("aria-hidden","true");}
+/* ---------- real camera (optional): white-lit minus dark-lit, centre crop ---------- */
+async function startReal(){
+  try{const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:320,height:240}});const v=$("#video");v.srcObject=st;await v.play();
+    const c=document.createElement("canvas");c.width=64;c.height=48;const x=c.getContext("2d",{willReadFrequently:true});
+    const grab=()=>{x.drawImage(v,0,0,64,48);const d=x.getImageData(16,12,32,24).data;let r=0,g=0,b=0;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2]}const n=d.length/4;return[r/n,g/n,b/n]};
+    S.real={grab};$("#realcam").classList.add("on");$("#camnote").textContent="Camera on. Press Space or the button again to read.";
+  }catch(e){$("#camnote").textContent="This browser didn’t allow the camera here — use the simulated objects.";}
+}
+async function readReal(){
+  if(!S.real)return; let lit,dark;
+  const o={name:"Your object",tone:"Your color",kind:"Held up",real:()=>{const k=[0,1,2].map(i=>Math.max(0,lit[i]-dark[i]));const m=Math.max(...k,1);const s=Math.min(1.6,235/m);return rgbHex(k[0]*s,k[1]*s,k[2]*s)}};
+  const orig=flash;window._f=orig;
+  flash=async(hex,ms)=>{await orig(hex,ms);await wait(120);if(hex==="#FFFFFF"&&!lit)lit=S.real.grab();else if(hex==="#0B0B0C")dark=S.real.grab();else if(hex==="#FFFFFF")lit=S.real.grab();};
+  await holdUp(o);flash=orig;
+}
+/* ---------- wiring ---------- */
+$("#objs").innerHTML=OBJECTS.map((o,i)=>`<button class="obj" data-o="${i}"><i style="background:${o.hex||"repeating-linear-gradient(45deg,#ccc 0 4px,#eee 4px 8px)"}"></i>${o.name}<span>${o.hex||(o.fail==="far"?"too far":"too bright")}</span></button>`).join("");
+$("#objs").addEventListener("click",e=>{const b=e.target.closest("[data-o]");if(b)holdUp(OBJECTS[+b.dataset.o]);});
+let seq=0;document.addEventListener("keydown",e=>{if(e.code==="Space"){e.preventDefault();S.real?readReal():holdUp(OBJECTS[seq++%6]);}});
+$("#realcam").onclick=()=>S.real?readReal():startReal();
+$("#nextBtn").onclick=()=>holdUp(OBJECTS[seq++%6]);
+$("#copyBtn").onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(S.cur.hex).catch(()=>{});toast(`Copied ${S.cur.hex}`);};
+$("#saveBtn").onclick=()=>{const h=S.cur.hex;if(S.saved.has(h)){S.saved.delete(h);toast("Removed from Favorites");}else{S.saved.add(h);toast("Saved to Favorites");}renderResult();};
+$("#todayBtn").onclick=openToday;$("#closeToday").onclick=closeToday;
+$("#clearToday").onclick=()=>{S.today=[];openToday();$("#strip").innerHTML="";};
+$("#paletteBtn").onclick=()=>{closeToday();toast(`Palette of ${Math.min(5,S.today.length)} colors created`);};
+$("#flipBtn").onclick=()=>{const p=$("#pill");const rear=p.textContent.includes("front");p.textContent=rear?"Wall · rear camera + torch":"Held up · front camera";toast(rear?"Rear camera: the torch lights the surface":"Front camera: the screen lights it");};
+$("#strip").addEventListener("click",e=>{const b=e.target.closest("[data-i]");if(!b||S.busy)return;const it=S.today[+b.dataset.i];S.cur=it;flood(it.hex,700).then(renderResult);});
+$("#rmbtn").onclick=()=>{S.rm=!S.rm;$("#rmbtn").classList.toggle("on",S.rm);document.body.classList.toggle("rm",S.rm);};
+$("#resetbtn").onclick=()=>location.reload();
+phone.addEventListener("click",e=>{if(e.target===phone&&!S.busy&&!S.cur)holdUp(OBJECTS[seq++%6]);});
+setColor(S.c);
+/* static poses (design frames): name = idle | still | lighting | room | color | flood | result | far | bright */
+function pose(name,i=0,t=.45){const o=OBJECTS[i],W=phone.clientWidth,H=phone.clientHeight;closeToday();
+  const fp=$("#fillp"),rp=$("#rimp");fp.removeAttribute("d");rp.removeAttribute("d");$("#center").style.opacity=1;$("#center").style.top="44%";
+  const prev=S.today[0]?S.today[0].hex:"#ECEAF2";
+  if(name==="idle"){showResult(false);setColor(prev);progress(0);say("Hold something over the camera","Bring it close — about a hand’s width. The screen will light it.");return;}
+  if(name==="still"){showResult(false);setColor(prev);say("Hold it still");progress(.45);return;}
+  if(name==="lighting"){showResult(false);setColor("#FFFFFF");say("Lighting it");progress(.33);return;}
+  if(name==="room"){showResult(false);setColor("#0B0B0C");say("Reading the room");progress(.66);return;}
+  if(name==="color"){showResult(false);setColor("#FFFFFF");say("Reading its color");progress(.9);return;}
+  if(name==="far"){showResult(false);setColor(prev);progress(0);say("Bring it closer","It needs to cover the camera. About a hand’s width away.");return;}
+  if(name==="bright"){showResult(false);setColor(prev);progress(0);say("Too much light around it","Move away from the window or lamp, or cup your hand around it.");return;}
+  if(name==="flood"){showResult(false);setColor("#FFFFFF");$("#center").style.opacity=0;const svg=$("#flood");svg.setAttribute("viewBox",`0 0 ${W} ${H}`);const p=floodPath(t,W,H);fp.setAttribute("fill",o.hex);fp.style.opacity=1;fp.setAttribute("d",p.d);rp.setAttribute("d",p.edge);rp.style.opacity=1;return;}
+  if(name==="result"){const item={hex:o.hex,name:o.tone,kind:o.kind,at:new Date(2026,11,17,20,37)};if(!S.today.some(x=>x.hex===o.hex))S.today.unshift(item);S.cur=S.today.find(x=>x.hex===o.hex);setColor(o.hex);renderResult();$("#center").style.top="40%";say("Hold up the next thing");$("#trackwrap").classList.add("hidden");}
+}
+window.V2={holdUp,OBJECTS,S,openToday,closeToday,pose,setColor};
+</script>
+</body>
+</html>
