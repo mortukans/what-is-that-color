@@ -99,6 +99,7 @@ struct SettingsView: View {
             Section("Scanning") {
                 Picker("Default mode", selection: $store.settings.defaultMode) { ForEach(ScanMode.allCases) { Text($0.rawValue).tag($0) } }
                 Picker("Sample size", selection: $store.settings.sampleSize) { ForEach(SampleSize.allCases) { Text($0.rawValue).tag($0) } }
+                Toggle("Capture animation", isOn: $store.settings.captureEffect).tint(Color.success)
             }
             Section("Appearance") {
                 Picker("Theme", selection: $store.settings.appearance) { ForEach(AppearanceSetting.allCases) { Text($0.rawValue).tag($0) } }

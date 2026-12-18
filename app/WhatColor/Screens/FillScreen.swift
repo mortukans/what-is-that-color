@@ -13,13 +13,21 @@ struct FloodShape: Shape {
     var t: Double                                           // 0…1
     var animatableData: Double { get { t } set { t = newValue } }
     func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: .zero); p.addLine(to: CGPoint(x: r.width, y: 0))
+        for pt in Self.edge(t: t, in: r) { p.addLine(to: pt) }
+        p.closeSubpath()
+        return p
+    }
+
+    /// The wavy leading edge, right to left. Shared with `FloodEdge` so the glowing rim sits exactly on the fill.
+    static func edge(t: Double, in r: CGRect) -> [CGPoint] {
         let W = r.width, H = r.height, cx = W / 2
         let e = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2
         let base = -40 + e * (H + 48)          // the edge reaches the bottom at t ≈ 1, so the pour lasts the full 0.9 s
         let amp = sin(min(1, t * 1.6) * .pi) * 170 + 40 * (1 - t)
         let sig = 40 + e * W * 0.9
-        var p = Path()
-        p.move(to: .zero); p.addLine(to: CGPoint(x: W, y: 0))
+        var pts: [CGPoint] = []
         var x = W
         while x >= 0 {
             let g = exp(-pow((x - cx) / sig, 2))
@@ -28,10 +36,24 @@ struct FloodShape: Shape {
             let wob3 = sin(x / 71 - t * 5) * 18 * sin(t * .pi)
             let lift = t < 0.18 ? -60 * (1 - g) : 0
             let y = base + amp * g + (wob1 + wob2 + wob3) * g * 1.4 + lift
-            p.addLine(to: CGPoint(x: x, y: max(0, y)))
+            pts.append(CGPoint(x: x, y: max(0, y)))
             x -= 6
         }
-        p.closeSubpath()
+        if pts.last?.x != 0 { pts.append(CGPoint(x: 0, y: pts.last?.y ?? 0)) }
+        return pts
+    }
+}
+
+/// Just the leading edge of the pour, as an open line, for the bright rim of the capture reveal.
+struct FloodEdge: Shape {
+    var t: Double
+    var animatableData: Double { get { t } set { t = newValue } }
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let pts = FloodShape.edge(t: t, in: r)
+        guard let first = pts.first else { return p }
+        p.move(to: first)
+        for pt in pts.dropFirst() { p.addLine(to: pt) }
         return p
     }
 }

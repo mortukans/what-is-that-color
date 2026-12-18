@@ -23,5 +23,18 @@ final class RecordingUITests: XCTestCase {
         app.swipeLeft(); Thread.sleep(forTimeInterval: 1.5)
     }
     func testFillNormal() { fill([]) }
+
+    /// Shutter in Scene, then in Spot, then a photo-free retake: the capture reveal at full speed.
+    func testCaptureReveal() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest", "-seed", "-captureEffect"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Freeze frame"].waitForExistence(timeout: 15))
+        Thread.sleep(forTimeInterval: 2)
+        app.buttons["Freeze frame"].tap(); Thread.sleep(forTimeInterval: 3.5)
+        app.buttons["Retake"].tap(); Thread.sleep(forTimeInterval: 2)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.62)).tap(); Thread.sleep(forTimeInterval: 1.5)
+        app.buttons["Freeze frame"].tap(); Thread.sleep(forTimeInterval: 3.5)
+    }
     func testFillReduceMotion() { fill(["-reduceMotion"]) }
 }
