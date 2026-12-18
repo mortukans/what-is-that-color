@@ -86,12 +86,13 @@ struct ScannerView: View {
             let w = iw * s, h = ih * s
             return (CGRect(x: (area.width - w) / 2, y: (area.height - h) / 2, width: w, height: h), mirror)
         }
-        // Frozen or imported: fit inside the free region so nothing hides behind the sheet; zoom keeps the target centred.
+        // Frozen or imported: fill the free region above the sheet (no black bars), centred on the image; while cropping,
+        // fit instead so the whole image can be cropped. Zoom keeps the Spot target centred.
         let r = reviewRegion(area)
-        let s = min(r.width / iw, r.height / ih) * scan.zoom
+        let s = (scan.isCropping ? min(r.width / iw, r.height / ih) : max(r.width / iw, r.height / ih)) * scan.zoom
         let w = iw * s, h = ih * s
         var x = r.midX - w / 2, y = r.midY - h / 2
-        if scan.zoom > 1 {
+        if scan.zoom > 1 || (!scan.isCropping && scan.mode == .spot && scan.target != nil) {
             let c = scan.target ?? CGPoint(x: iw / 2, y: ih / 2)
             x = r.midX - c.x * s; y = r.midY - c.y * s
             // Keep the image covering the region where it is larger; centre it where it is smaller.
@@ -151,7 +152,8 @@ struct ScannerView: View {
     // MARK: Chrome
     /// One row: left action, Scene/Spot centred, right action. Dark camera glass so it reads over any photo.
     @ViewBuilder private var topBar: some View {
-        if !scan.isCropping {
+        // Hidden while cropping, and while there is no camera feed (permission not given): nothing to switch or tune yet.
+        if !scan.isCropping && !(scan.isLive && scan.cameraState != .ok) {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack {
                     HStack {
@@ -286,12 +288,15 @@ struct SceneResultsSheet: View {
     var openTone: (Tone) -> Void
     var startPalette: ([Tone]) -> Void
     @State private var expanded = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Capsule().fill(.tertiary).frame(width: 36, height: 5).frame(maxWidth: .infinity).onTapGesture { withAnimation { expanded.toggle() } }
                 .accessibilityLabel(expanded ? "Collapse results" : "Expand results").accessibilityAddTraits(.isButton)
-            if scan.mode == .spot { SpotInspector(scan: scan, openTone: openTone) } else { content }
+            if typeSize.isAccessibilitySize {
+                ScrollView { VStack(alignment: .leading, spacing: 10) { if scan.mode == .spot { SpotInspector(scan: scan, openTone: openTone) } else { content } } }
+            } else if scan.mode == .spot { SpotInspector(scan: scan, openTone: openTone) } else { content }
         }
         .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 12)
         .frame(maxWidth: .infinity, maxHeight: expanded ? 560 : 330, alignment: .top)
@@ -311,11 +316,28 @@ struct SceneResultsSheet: View {
             HStack { SecondaryButton(title: store.isFavorite(t.hex) ? "Saved" : "Save Color") { store.toggleFavorite(t, source: scan.sourceKind) }
                      PrimaryButton(title: "Add to Palette") { startPalette([t]) } }
         case .tie:
-            Text("Two leading colors").font(.footnote.weight(.semibold)).foregroundStyle(Color.labelSecondary)
-            HStack(alignment: .top) { ForEach(result.tones.prefix(2)) { s in
-                Button { openTone(s.tone) } label: { VStack(alignment: .leading, spacing: 4) { ToneChip(tone: s.tone, size: 52); Text(s.tone.name).font(.headline); Text(s.tone.hex).font(.footnote.monospaced()); Text("About \(s.share)%").font(.footnote).foregroundStyle(Color.labelSecondary) } }
+            Text("Two leading colors").font(.footnote.weight(.semibold)).foregroundStyle(Color.labelSecondary).lineLimit(nil)
+            if typeSize.isAccessibilitySize {
+                // Large text: one row per colour, everything wraps, HEX never truncates.
+                VStack(alignment: .leading, spacing: 12) { ForEach(result.tones.prefix(2)) { s in
+                    Button { openTone(s.tone) } label: {
+                        HStack(alignment: .top, spacing: 12) {
+                            ToneChip(tone: s.tone, size: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(s.tone.name).font(.headline).fixedSize(horizontal: false, vertical: true)
+                                Text(s.tone.hex).font(.footnote.monospaced()).fixedSize()
+                                Text("About \(s.share)%").font(.footnote).foregroundStyle(Color.labelSecondary).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
                     .buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading)
-            } }
+                } }
+            } else {
+                HStack(alignment: .top) { ForEach(result.tones.prefix(2)) { s in
+                    Button { openTone(s.tone) } label: { VStack(alignment: .leading, spacing: 4) { ToneChip(tone: s.tone, size: 52); Text(s.tone.name).font(.headline); Text(s.tone.hex).font(.footnote.monospaced()); Text("About \(s.share)%").font(.footnote).foregroundStyle(Color.labelSecondary) } }
+                        .buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading)
+                } }
+            }
             CoverageStrip(result: result)
             actions
         case .multi:
@@ -340,7 +362,7 @@ struct SceneResultsSheet: View {
     private func header(_ t: Tone, share: Int) -> some View {
         HStack(alignment: .top) {
             Button { openTone(t) } label: { VStack(alignment: .leading, spacing: 2) {
-                Text(t.name).font(.title2.weight(.semibold)); Text(t.hex).font(.body.monospaced())
+                Text(t.name).font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true); Text(t.hex).font(.body.monospaced()).fixedSize()
                 Text("About \(share)% of the \(scan.crop == nil ? "image" : "selected area")").font(.footnote).foregroundStyle(Color.labelSecondary)
             } }.buttonStyle(.plain)
             Spacer()
