@@ -11,18 +11,18 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { asc } from './client.mjs';
-const APP_ID = '6845632962';
+const APP_ID = '6848824920';
 
 const ver = process.argv[2];
 const dir = process.argv[3] ?? 'design-review/store2/out';
 const DISPLAY = 'APP_IPHONE_67';
-const FILES = ['01-clue.png', '02-reveal.png', '03-story.png', '04-full_time.png', '05-table.png', '06-special.png'];
+const FILES = ['AppStore-6.9in-01-point-at-anything.png', 'AppStore-6.9in-02-every-color-in-a-scene.png', 'AppStore-6.9in-03-keep-the-exact-code.png', 'AppStore-6.9in-04-palettes.png', 'AppStore-6.9in-05-share-card.png'];
 if (!ver) throw new Error('usage: screenshots.mjs <ver> [dir]');
 
 const v = await asc('GET', `/apps/${APP_ID}/appStoreVersions?filter[versionString]=${ver}&filter[platform]=IOS&limit=1`);
 if (!v.data[0]) throw new Error(`no version ${ver}`);
 const locs = await asc('GET', `/appStoreVersions/${v.data[0].id}/appStoreVersionLocalizations`);
-const loc = locs.data.find((l) => l.attributes.locale === 'en-GB') ?? locs.data[0];
+const loc = locs.data.find((l) => l.attributes.locale === 'en-US') ?? locs.data[0];
 
 const sets = await asc('GET', `/appStoreVersionLocalizations/${loc.id}/appScreenshotSets`);
 let set = sets.data.find((s) => s.attributes.screenshotDisplayType === DISPLAY);

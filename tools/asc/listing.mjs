@@ -58,7 +58,7 @@ if (ver.attributes.versionString !== VERSION) {
   console.log('version renamed to', VERSION);
 }
 await asc('PATCH', `/appStoreVersions/${ver.id}`, { data: { type: 'appStoreVersions', id: ver.id,
-  attributes: { copyright: '2026 Mārtiņš Mortukāns', releaseType: 'MANUAL' } } });
+  attributes: { copyright: '2026 Mārtiņš Mortukāns', releaseType: 'AFTER_APPROVAL' } } });
 
 // version text
 const vl = (await asc('GET', `/appStoreVersions/${ver.id}/appStoreVersionLocalizations`)).data.find(l => l.attributes.locale === LOCALE);
