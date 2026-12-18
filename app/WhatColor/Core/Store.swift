@@ -41,6 +41,21 @@ struct Settings: Codable, Equatable {
     var appearance: AppearanceSetting = .auto
     var haptics = true
     var keepRecents = false
+    var captureEffect = true
+
+    init() {}
+    /// Tolerant: settings saved by an older build (missing keys) keep what they have instead of resetting.
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        let base = Settings()
+        defaultMode = (try? c.decodeIfPresent(ScanMode.self, forKey: .defaultMode)) ?? base.defaultMode
+        sampleSize = (try? c.decodeIfPresent(SampleSize.self, forKey: .sampleSize)) ?? base.sampleSize
+        codeFormat = (try? c.decodeIfPresent(CodeFormat.self, forKey: .codeFormat)) ?? base.codeFormat
+        appearance = (try? c.decodeIfPresent(AppearanceSetting.self, forKey: .appearance)) ?? base.appearance
+        haptics = (try? c.decodeIfPresent(Bool.self, forKey: .haptics)) ?? base.haptics
+        keepRecents = (try? c.decodeIfPresent(Bool.self, forKey: .keepRecents)) ?? base.keepRecents
+        captureEffect = (try? c.decodeIfPresent(Bool.self, forKey: .captureEffect)) ?? base.captureEffect
+    }
 }
 
 enum StoreError: Error { case saveFailed }

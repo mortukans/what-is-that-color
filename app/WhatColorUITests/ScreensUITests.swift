@@ -157,6 +157,26 @@ final class ScreensUITests: XCTestCase {
         Shot.save(app, "dark_05_scene_results")
     }
 
+    /// The capture reveal: the read colour pours down, shows its code, then lifts away to the results.
+    func test11_CaptureReveal() {
+        let app = launch(["-captureEffect"])
+        XCTAssertTrue(app.buttons["Freeze frame"].waitForExistence(timeout: 15))
+        settle(1.5)
+        app.buttons["Freeze frame"].tap()
+        Thread.sleep(forTimeInterval: 0.35); Shot.save(app, "11a_capture_pour")
+        Thread.sleep(forTimeInterval: 0.75); Shot.save(app, "11b_capture_code")
+        settle(2)
+        XCTAssertTrue(app.buttons["Save palette"].waitForExistence(timeout: 5))
+        Shot.save(app, "11c_capture_results")
+        // Spot mode, and a tap skips the reveal.
+        app.buttons["Retake"].tap(); settle(1.5)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.62)).tap(); settle(1)
+        app.buttons["Freeze frame"].tap()
+        Thread.sleep(forTimeInterval: 1.1); Shot.save(app, "11d_capture_spot_code")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap(); settle(1)
+        Shot.save(app, "11e_capture_skipped")
+    }
+
     func test10_LargestText() {
         let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "-tab", "favorites"])
         XCTAssertTrue(app.navigationBars["Favorites"].waitForExistence(timeout: 15))

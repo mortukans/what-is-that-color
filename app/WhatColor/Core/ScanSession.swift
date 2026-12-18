@@ -31,6 +31,7 @@ final class ScanSession {
     var isLoading = false
     var torchOn = false
     var lensOrigin: CGPoint?        // screen point the freeze outline starts from
+    var photosOpened = 0            // bumps each time a photo is opened, so the scanner can play the capture reveal
     private var analysing = false
     private var loadTask: Task<Void, Never>?
 
@@ -147,6 +148,7 @@ final class ScanSession {
         loadError = false
         source = .photo; image = img; pixels = px; isFrozen = true; crop = nil; zoom = 1; mode = .scene; target = nil; reading = nil; inspected = nil
         analyse()
+        photosOpened += 1
     }
 
     // MARK: Reading
