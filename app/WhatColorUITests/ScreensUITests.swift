@@ -44,10 +44,12 @@ final class ScreensUITests: XCTestCase {
         Shot.save(app, "02b_scan_spot_live")
         app.buttons["Freeze frame"].tap(); settle(1.5)
         Shot.save(app, "06_spot_inspector_frozen")
-        app.buttons["Zoom in"].tap(); settle(0.8)
-        Shot.save(app, "06b_spot_zoomed")
         app.buttons["Scene"].tap(); settle(1)
         Shot.save(app, "05_scene_results")
+        app.buttons["Spot"].tap(); settle(0.6)
+        app.buttons["Zoom in"].tap(); settle(0.8)
+        Shot.save(app, "06b_spot_zoomed")
+        app.buttons["Scene"].tap(); app.buttons["Reset"].tap(); settle(0.8)
         app.buttons["Crop"].tap(); settle(0.8)
         Shot.save(app, "04_crop")
         app.buttons["Apply"].tap(); settle(1)
@@ -82,6 +84,13 @@ final class ScreensUITests: XCTestCase {
         app.tabBars.buttons["Scan"].tap(); settle()
         app.buttons["Settings"].tap(); settle()
         Shot.save(app, "18_settings")
+    }
+
+    func test06b_SundayInRiga() {
+        let app = launch(["-tab", "palettes"])
+        XCTAssertTrue(app.navigationBars["Palettes"].waitForExistence(timeout: 15))
+        app.staticTexts["Sunday in Riga"].firstMatch.tap(); settle(1.5)
+        Shot.save(app, "11b_palette_detail_sunday_in_riga")
     }
 
     func test06_Export() {
