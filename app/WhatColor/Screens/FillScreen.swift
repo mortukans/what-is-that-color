@@ -61,8 +61,12 @@ struct FillScreenView: View {
             }
         }
         .offset(y: max(0, drag))
-        .gesture(DragGesture().onChanged { drag = $0.translation.height }.onEnded { v in
-            if v.translation.height > 120 { dismiss() } else { withAnimation(.spring(response: 0.3)) { drag = 0 } }
+        // Swipe down closes. Only vertical drags count, so sideways paging through a palette keeps working.
+        .simultaneousGesture(DragGesture(minimumDistance: 20).onChanged { v in
+            if abs(v.translation.height) > abs(v.translation.width) { drag = v.translation.height }
+        }.onEnded { v in
+            if v.translation.height > 120 && abs(v.translation.height) > abs(v.translation.width) { dismiss() }
+            else { withAnimation(.spring(response: 0.3)) { drag = 0 } }
         })
         .statusBarHidden(false)
         .presentationBackground(.clear)

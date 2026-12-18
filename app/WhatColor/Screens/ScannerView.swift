@@ -169,6 +169,7 @@ struct ScannerView: View {
                 if scan.isFrozen {
                     HStack(spacing: 8) {
                         Text(scan.crop == nil ? "Full image" : "Selected area").font(.footnote.weight(.medium)).foregroundStyle(.white)
+                            .fixedSize().padding(.horizontal, 10).frame(height: 30).cameraGlass(Capsule())
                         if scan.crop != nil || scan.zoom > 1 {
                             Button { withAnimation(Motion.undo) { scan.zoom = 1; scan.resetCrop() } } label: {
                                 Label("Reset", systemImage: "arrow.counterclockwise").font(.footnote.weight(.semibold)).padding(.horizontal, 10).frame(height: 30)

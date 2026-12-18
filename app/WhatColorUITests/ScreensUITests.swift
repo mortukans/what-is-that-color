@@ -105,9 +105,12 @@ final class ScreensUITests: XCTestCase {
         app.buttons["Done"].tap(); settle()
         app.tabBars.buttons["Palettes"].tap(); settle()
         app.staticTexts["Sunday in Riga"].firstMatch.tap(); settle()
-        app.buttons["Fill screen"].firstMatch.tap(); settle(1.6)
-        app.swipeLeft(); settle(1)
+        let chip = app.buttons["Fill screen"].firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        chip.tap(); settle(1.6)
         Shot.save(app, "19c_fill_screen_palette")
+        app.swipeLeft(); settle(1)
+        Shot.save(app, "19d_fill_screen_palette_next")
     }
 
     func test08_CameraStates() {
