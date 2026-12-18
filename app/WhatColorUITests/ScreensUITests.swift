@@ -165,7 +165,14 @@ final class ScreensUITests: XCTestCase {
         Shot.save(app, "ax_02_scan_live")
         app.buttons["Freeze frame"].tap(); settle(1.5)
         Shot.save(app, "ax_05_scene_results")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65)))
+        // Scroll the results panel until "Pick a detail" is fully on screen (not a single fixed drag).
+        let pick = app.buttons["Pick a detail"].firstMatch
+        for _ in 0..<8 {
+            if pick.exists && pick.isHittable && pick.frame.maxY <= app.frame.maxY - 34 { break }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.88)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)))
+            settle(0.5)
+        }
+        XCTAssertTrue(pick.isHittable, "Pick a detail reachable at AX5")
         settle()
         Shot.save(app, "ax_05z_scene_results_bottom")
     }
