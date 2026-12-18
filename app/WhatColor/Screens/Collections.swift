@@ -147,7 +147,7 @@ struct PaletteDetailView: View {
                 List {
                     Section {
                         VStack(alignment: .leading, spacing: 12) {
-                            if !p.note.isEmpty { Text(p.note).font(.subheadline).foregroundStyle(Color.labelSecondary).padding(.horizontal, 4) }
+                            if !p.note.isEmpty { Text(p.note).font(.subheadline).foregroundStyle(Color.labelSecondary).padding(.horizontal, 10) }
                             PaletteStrip(tones: p.tones, height: 150, highlighted: highlighted) { i in withAnimation(.easeOut(duration: 0.12)) { highlighted = i; proxy.scrollTo(i, anchor: .center) } }
                                 .overlay(alignment: .bottomTrailing) {
                                     FillScreenChip { router.showFill(FillRequest(tones: p.tones, start: highlighted ?? 0, title: p.tones.count > 1 ? p.name : nil)) }.padding(10)
