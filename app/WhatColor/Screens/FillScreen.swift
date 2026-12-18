@@ -15,7 +15,7 @@ struct FloodShape: Shape {
     func path(in r: CGRect) -> Path {
         let W = r.width, H = r.height, cx = W / 2
         let e = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2
-        let base = -40 + e * (H + 180)
+        let base = -40 + e * (H + 48)          // the edge reaches the bottom at t ≈ 1, so the pour lasts the full 0.9 s
         let amp = sin(min(1, t * 1.6) * .pi) * 170 + 40 * (1 - t)
         let sig = 40 + e * W * 0.9
         var p = Path()

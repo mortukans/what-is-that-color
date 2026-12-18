@@ -40,6 +40,7 @@ struct ToneDetailView: View {
     @Environment(Router.self) private var router
     let tone: Tone
     @State private var nickname = ""
+    @State private var headerOffset: CGFloat = 0           // how far the header has scrolled up
     /// The header runs under the status bar: 240 pt of colour below it.
     private var topInset: CGFloat {
         (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.safeAreaInsets.top ?? 59
@@ -51,7 +52,13 @@ struct ToneDetailView: View {
                 SampleFill(tone: tone, corner: 0).frame(height: 240 + topInset)
                     .accessibilityLabel(toneAccessibilityLabel(tone, favorite: store.isFavorite(tone.hex)))
                     .onTapGesture(count: 2) { router.showFill(FillRequest(tones: [tone])) }
-                    .overlay(alignment: .bottomTrailing) { FillScreenChip { router.showFill(FillRequest(tones: [tone])) }.padding(12) }
+                    .overlay(alignment: .bottomTrailing) {
+                        // Fades out over the first 48 pt of scroll so it never slides under the heart / share buttons.
+                        let o = max(0, min(1, 1 - headerOffset / 48))
+                        FillScreenChip { router.showFill(FillRequest(tones: [tone])) }.padding(12)
+                            .opacity(o).allowsHitTesting(o > 0.05)
+                    }
+                    .onGeometryChange(for: CGFloat.self) { -$0.frame(in: .scrollView).minY } action: { headerOffset = max(0, $0) }
                 VStack(alignment: .leading, spacing: 4) {
                     TextField("Add a nickname", text: $nickname).font(.subheadline)
                     Text("Closest name").font(.caption).foregroundStyle(Color.labelSecondary)

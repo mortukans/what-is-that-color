@@ -296,6 +296,7 @@ struct SceneResultsSheet: View {
                 .accessibilityLabel(expanded ? "Collapse results" : "Expand results").accessibilityAddTraits(.isButton)
             if typeSize.isAccessibilitySize {
                 ScrollView { VStack(alignment: .leading, spacing: 10) { if scan.mode == .spot { SpotInspector(scan: scan, openTone: openTone) } else { content } } }
+                    .contentMargins(.bottom, 50, for: .scrollContent)   // home indicator (34 pt) + 16 pt, so the last button shows in full
             } else if scan.mode == .spot { SpotInspector(scan: scan, openTone: openTone) } else { content }
         }
         .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 12)
