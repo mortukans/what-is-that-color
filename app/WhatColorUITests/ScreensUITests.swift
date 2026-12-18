@@ -81,9 +81,17 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Favorites"].waitForExistence(timeout: 15))
         app.staticTexts["Tomato Red"].firstMatch.tap(); settle()
         Shot.save(app, "07_tone_detail")
+        let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        mid.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)))
+        settle()
+        Shot.save(app, "07s_tone_detail_store")
+        app.swipeUp(); app.swipeUp(); settle()
+        Shot.save(app, "07z_tone_detail_bottom")
         app.tabBars.buttons["Scan"].tap(); settle()
         app.buttons["Settings"].tap(); settle()
         Shot.save(app, "18_settings")
+        app.swipeUp(); app.swipeUp(); app.swipeUp(); settle()
+        Shot.save(app, "18z_settings_bottom")
     }
 
     func test06b_SundayInRiga() {
@@ -91,6 +99,8 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Palettes"].waitForExistence(timeout: 15))
         app.staticTexts["Sunday in Riga"].firstMatch.tap(); settle(1.5)
         Shot.save(app, "11b_palette_detail_sunday_in_riga")
+        app.swipeUp(); app.swipeUp(); settle()
+        Shot.save(app, "11bz_palette_detail_bottom")
     }
 
     func test06_Export() {
@@ -138,6 +148,8 @@ final class ScreensUITests: XCTestCase {
         settle(); Shot.save(app, "dark_08_favorites")
         app.staticTexts["Tomato Red"].firstMatch.tap(); settle()
         Shot.save(app, "dark_07_tone_detail")
+        app.swipeUp(); app.swipeUp(); settle()
+        Shot.save(app, "dark_07z_tone_detail_bottom")
         app.tabBars.buttons["Palettes"].tap(); settle()
         Shot.save(app, "dark_10_palettes")
         app.tabBars.buttons["Scan"].tap(); settle(1.5)
@@ -153,5 +165,8 @@ final class ScreensUITests: XCTestCase {
         Shot.save(app, "ax_02_scan_live")
         app.buttons["Freeze frame"].tap(); settle(1.5)
         Shot.save(app, "ax_05_scene_results")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65)))
+        settle()
+        Shot.save(app, "ax_05z_scene_results_bottom")
     }
 }

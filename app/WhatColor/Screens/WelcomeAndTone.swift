@@ -11,7 +11,7 @@ struct WelcomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Image("wordmark").resizable().scaledToFit().frame(height: 30).accessibilityLabel("What is that color?")
+                Image("wordmark").resizable().scaledToFit().frame(height: 36).accessibilityLabel("What is that color?")
                 ZStack(alignment: .bottom) {
                     if let img = WelcomeArt.cafe { Image(uiImage: img).resizable().scaledToFill().frame(height: 300).clipped() }
                 }
@@ -76,12 +76,20 @@ struct ToneDetailView: View {
                     Text("Generated values — not measured.").font(.footnote).foregroundStyle(Color.labelSecondary)
                 }
                 Text("Camera readings vary with light. For paint or print matching, compare against a physical sample.").font(.footnote).foregroundStyle(Color.labelSecondary).padding(.horizontal, 16)
-                Color.clear.frame(height: 150)
+                Color.clear.frame(height: 8)
             }
         }
         .background(Color(.systemGroupedBackground))
         .ignoresSafeArea(edges: .top)
-        .safeAreaInset(edge: .bottom) { PrimaryButton(title: "Add to palette", symbol: "plus") { router.addTo = [tone] }.padding(.horizontal, 16) }
+        .contentMargins(.bottom, 16, for: .scrollContent)
+        // Pinned bottom bar: the scroll content stops above it, so nothing hides behind the button.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            PrimaryButton(title: "Add to palette", symbol: "plus") { router.addTo = [tone] }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .frame(maxWidth: .infinity)
+                .background(.bar)
+                .overlay(alignment: .top) { Divider() }
+        }
         .toolbar {
             ToolbarItem(placement: .primaryAction) { FavoriteButton(isOn: store.isFavorite(tone.hex)) { store.toggleFavorite(tone, source: .manual) } }
             ToolbarItem(placement: .primaryAction) { ShareLink(item: "\(tone.name) \(tone.hex)") { Image(systemName: "square.and.arrow.up") } }

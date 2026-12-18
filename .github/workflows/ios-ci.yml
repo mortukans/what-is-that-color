@@ -88,11 +88,33 @@ jobs:
             -project WhatColor.xcodeproj -scheme WhatColor -configuration Debug \
             -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }}" \
             -derivedDataPath "$RUNNER_TEMP/dd" \
-            -only-testing:WhatColorUITests -parallel-testing-enabled NO \
+            -only-testing:WhatColorUITests/ScreensUITests -parallel-testing-enabled NO \
             CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/xcodebuild-ui.log" 2>&1 || true
           grep -E "error:|Test Case .* (failed|passed)|Executed [0-9]+ tests|[*][*] (TEST|BUILD)" "$RUNNER_TEMP/xcodebuild-ui.log" | sort -u | head -150 || true
           ls "$RUNNER_TEMP/screenshots" | head -80 || true
           grep -qF "** TEST SUCCEEDED **" "$RUNNER_TEMP/xcodebuild-ui.log"
+
+      - name: Record Fill screen (normal + Reduce Motion)
+        if: always()
+        working-directory: app
+        run: |
+          SIM="${{ steps.sim.outputs.name }}"
+          xcrun simctl boot "$SIM" 2>/dev/null || true
+          xcrun simctl bootstatus "$SIM" -b
+          UDID=$(xcrun simctl list devices booted | grep -F "$SIM (" | head -1 | grep -oE "[0-9A-F-]{36}")
+          mkdir -p "$RUNNER_TEMP/screenshots"
+          for T in testFillNormal testFillReduceMotion; do
+            xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$RUNNER_TEMP/screenshots/rec-$T.mp4" &
+            REC=$!
+            sleep 2
+            xcodebuild test -project WhatColor.xcodeproj -scheme WhatColor -configuration Debug \
+              -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" \
+              -only-testing:WhatColorUITests/RecordingUITests/$T -parallel-testing-enabled NO \
+              CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/rec-$T.log" 2>&1 || true
+            kill -INT $REC; wait $REC || true
+            grep -E "Test Case .* (passed|failed)" "$RUNNER_TEMP/rec-$T.log" || true
+          done
+          ls -la "$RUNNER_TEMP/screenshots"/*.mp4 || true
 
       - name: Keep screenshots
         if: always()

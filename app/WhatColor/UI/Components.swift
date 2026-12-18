@@ -130,7 +130,7 @@ struct ToneRow: View {
             if let index { Text("\(index)").font(.footnote.monospacedDigit()).foregroundStyle(Color.labelSecondary).frame(width: 18) }
             ToneChip(tone: tone, size: 36)
             VStack(alignment: .leading, spacing: 1) {
-                Text(tone.name).font(.body).lineLimit(1)
+                Text(tone.name).font(.body).lineLimit(2)
                 Text(tone.hex).font(.footnote.monospaced()).foregroundStyle(Color.labelSecondary)
                     .accessibilityLabel("Code \(tone.hex)")
             }

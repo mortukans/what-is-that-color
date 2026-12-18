@@ -41,7 +41,8 @@ struct FillScreenView: View {
     let request: FillRequest
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { systemReduceMotion || LaunchConfig.args.contains("-reduceMotion") }
     @State private var page: Int?
     @State private var pour: Double = 0
     @State private var revealed = false
