@@ -370,10 +370,13 @@ struct SceneResultsSheet: View {
         }
         .accessibilityElement(children: .contain)
     }
-    private var actions: some View {
-        HStack {
-            Button { scan.setMode(.spot) } label: { Label("Pick a detail", systemImage: "eyedropper").font(.headline) }.frame(minHeight: 50).padding(.horizontal, 8).foregroundStyle(.primary)
-            PrimaryButton(title: "Save palette") { startPalette(result.tones.map(\.tone)) }
+    @ViewBuilder private var actions: some View {
+        let pick = Button { scan.setMode(.spot) } label: { Label("Pick a detail", systemImage: "eyedropper").font(.headline) }.frame(minHeight: 50).padding(.horizontal, 8).foregroundStyle(.primary)
+        let save = PrimaryButton(title: "Save palette") { startPalette(result.tones.map(\.tone)) }
+        if typeSize.isAccessibilitySize {
+            VStack(spacing: 8) { save; SecondaryButton(title: "Pick a detail", symbol: "eyedropper") { scan.setMode(.spot) } }
+        } else {
+            HStack { pick; save }
         }
     }
 }

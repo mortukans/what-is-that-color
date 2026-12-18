@@ -82,7 +82,7 @@ final class ScreensUITests: XCTestCase {
         app.staticTexts["Tomato Red"].firstMatch.tap(); settle()
         Shot.save(app, "07_tone_detail")
         let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-        mid.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)))
+        mid.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.47)), withVelocity: .slow, thenHoldForDuration: 0.6)
         settle()
         Shot.save(app, "07s_tone_detail_store")
         app.swipeUp(); app.swipeUp(); settle()
