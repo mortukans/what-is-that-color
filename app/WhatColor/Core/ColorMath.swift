@@ -79,14 +79,67 @@ enum ColorMath {
     static func needsHairline(_ c: RGB) -> Bool { let l = luminance(c); return l > 0.82 || l < 0.02 }
 
     // MARK: Family
-    static func family(_ c: RGB) -> String {
-        let (H, S, L) = hsl(c); let p = lab(c); let C = hypot(p.a, p.b)
-        if L > 94 && C < 6 { return "white" }; if L < 10 { return "black" }; if C < 9 { return "gray" }
-        if H < 15 || H >= 345 { return L < 32 && S < 60 ? "brown" : "red" }
-        if H < 40 { return L < 45 ? "brown" : "orange" }
-        if H < 65 { return C < 25 && L > 80 ? "neutral" : "yellow" }
-        if H < 165 { return "green" }; if H < 195 { return "teal" }; if H < 255 { return "blue" }
-        if H < 290 { return "purple" }; return "pink"
+    /// The plain colour family, e.g. "brown", "off-white", "gray": the last word of `describe`.
+    static func family(_ c: RGB) -> String { describe(c).lowercased().split(separator: " ").last.map(String.init) ?? "color" }
+
+    /// A general description from lightness, chroma and hue, e.g. "Muted warm brown", "Dark cool gray", "Light beige".
+    /// Shown under the specific name so a result reads "Warm Taupe · Muted warm brown · #AA9683".
+    static func describe(_ c: RGB) -> String {
+        let p = lab(c), L = p.L, C = hypot(p.a, p.b)
+        var H = atan2(p.b, p.a) * 180 / .pi; if H < 0 { H += 360 }
+        var light = L < 25 ? "very dark" : L < 42 ? "dark" : L > 87 ? "pale" : L > 68 ? "light" : ""
+        if C < 6 || (L > 90 && C < 12) {
+            if L > 93 && C < 3 { return "White" }
+            if L > 90 { return (40..<110).contains(H) && C >= 3 ? "Warm off-white" : (150..<320).contains(H) && C >= 3 ? "Cool off-white" : "Off-white" }
+            if L < 13 { return "Black" }
+            let tint = C >= 2.5 && (20..<120).contains(H) ? "warm" : C >= 2.5 && (150..<320).contains(H) ? "cool" : ""
+            return phrase([light, tint, "gray"])
+        }
+        let fam: String
+        if (44..<90).contains(H) && (L < 45 || (C < 42 && L < 65)) { fam = "brown" }
+        else if (20..<44).contains(H) && L < 45 && C < 45 { fam = "brown" }
+        else if (30..<105).contains(H) && C < 35 { fam = "beige" }
+        else if H >= 335 || H < 20 { fam = L >= 55 ? "pink" : C > 45 ? "magenta" : "berry" }
+        else if H < 44 { fam = L >= 72 ? "pink" : "red" }
+        else if H < 75 { fam = "orange" }
+        else if H < 105 { fam = L >= 62 ? "yellow" : "olive" }
+        else if H < 115 && L < 65 { fam = "olive" }
+        else if H < 165 { fam = "green" }
+        else if H < 215 { fam = "teal" }
+        else if H < 300 { fam = "blue" }
+        else { fam = "purple" }
+        var chroma = C < 12 ? "grayish" : C < 24 ? "muted" : C > 62 ? "vivid" : ""
+        if fam == "beige" { chroma = ""; light = L > 82 ? "light" : (light == "dark" || light == "very dark") ? light : "" }
+        let temp = fam == "brown" && C < 24 && (40..<90).contains(H) ? "warm" : ""
+        return phrase([light, chroma, temp, fam])
+    }
+    private static func phrase(_ words: [String]) -> String {
+        let s = words.filter { !$0.isEmpty }.joined(separator: " ")
+        return s.prefix(1).uppercased() + s.dropFirst()
+    }
+
+    /// CIEDE2000 colour difference (Sharma et al. 2005): how different two colours look. Used for naming.
+    static func deltaE2000(_ x: Lab, _ y: Lab) -> Double {
+        let rad = Double.pi / 180
+        let C1 = hypot(x.a, x.b), C2 = hypot(y.a, y.b), Cb = (C1 + C2) / 2
+        let G = 0.5 * (1 - sqrt(pow(Cb, 7) / (pow(Cb, 7) + pow(25, 7))))
+        let a1 = (1 + G) * x.a, a2 = (1 + G) * y.a
+        let C1p = hypot(a1, x.b), C2p = hypot(a2, y.b)
+        func hue(_ a: Double, _ b: Double) -> Double { if a == 0 && b == 0 { return 0 }; let h = atan2(b, a) / rad; return h < 0 ? h + 360 : h }
+        let h1 = hue(a1, x.b), h2 = hue(a2, y.b)
+        let dL = y.L - x.L, dC = C2p - C1p
+        var dh = 0.0
+        if C1p * C2p != 0 { dh = h2 - h1; if dh > 180 { dh -= 360 } else if dh < -180 { dh += 360 } }
+        let dH = 2 * sqrt(C1p * C2p) * sin(dh / 2 * rad)
+        let Lb = (x.L + y.L) / 2, Cbp = (C1p + C2p) / 2
+        var hb = h1 + h2
+        if C1p * C2p != 0 { hb = abs(h1 - h2) <= 180 ? (h1 + h2) / 2 : (h1 + h2 < 360 ? (h1 + h2 + 360) / 2 : (h1 + h2 - 360) / 2) }
+        let T = 1 - 0.17 * cos((hb - 30) * rad) + 0.24 * cos(2 * hb * rad) + 0.32 * cos((3 * hb + 6) * rad) - 0.20 * cos((4 * hb - 63) * rad)
+        let dTheta = 30 * exp(-pow((hb - 275) / 25, 2))
+        let Rc = 2 * sqrt(pow(Cbp, 7) / (pow(Cbp, 7) + pow(25, 7)))
+        let Sl = 1 + 0.015 * pow(Lb - 50, 2) / sqrt(20 + pow(Lb - 50, 2)), Sc = 1 + 0.045 * Cbp, Sh = 1 + 0.015 * Cbp * T
+        let Rt = -sin(2 * dTheta * rad) * Rc
+        return sqrt(pow(dL / Sl, 2) + pow(dC / Sc, 2) + pow(dH / Sh, 2) + Rt * (dC / Sc) * (dH / Sh))
     }
 
     // MARK: Generated values (never shown as measured)

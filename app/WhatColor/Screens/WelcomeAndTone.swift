@@ -63,7 +63,7 @@ struct ToneDetailView: View {
                     TextField("Add a nickname", text: $nickname).font(.subheadline)
                     Text("Closest name").font(.caption).foregroundStyle(Color.labelSecondary)
                     Text(tone.name).font(.title.weight(.semibold)).fixedSize(horizontal: false, vertical: true)   // long names wrap, never truncate
-                    Text("\(tone.family.capitalized) family").font(.subheadline).foregroundStyle(Color.labelSecondary)
+                    Text(tone.descriptor).font(.subheadline).foregroundStyle(Color.labelSecondary)
                 }
                 .padding(.horizontal, 16)
                 VStack(spacing: 0) {

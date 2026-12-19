@@ -33,6 +33,25 @@ final class AnalyzerTests: XCTestCase {
         let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.preferredRange = .standard; f.opaque = false
         return UIGraphicsImageRenderer(size: size, format: f).image { draw($0.cgContext, size) }
     }
+    func testCIEDE2000MatchesReference() {
+        // Sharma, Wu & Dalal (2005) test pair 1.
+        let d = ColorMath.deltaE2000(Lab(L: 50, a: 2.6772, b: -79.7751), Lab(L: 50, a: 0, b: -82.7485))
+        XCTAssertEqual(d, 2.0425, accuracy: 0.0005)
+    }
+
+    func testNamesAndDescriptions() {
+        let taupe = Naming.tone(measured: ColorMath.rgb(hex: "#AA9683")!)
+        XCTAssertEqual(taupe.name, "Warm Taupe")
+        XCTAssertEqual(taupe.hex, "#AA9683")
+        XCTAssertEqual(taupe.descriptor, "Muted warm brown")
+        XCTAssertEqual(ColorMath.describe(ColorMath.rgb(hex: "#FFFFFF")!), "White")
+        XCTAssertEqual(ColorMath.describe(ColorMath.rgb(hex: "#3A3F47")!), "Dark cool gray")
+        XCTAssertEqual(ColorMath.describe(ColorMath.rgb(hex: "#9C3B2A")!), "Dark red")
+        XCTAssertEqual(ColorMath.describe(ColorMath.rgb(hex: "#7C7A33")!), "Olive")
+        XCTAssertEqual(Set(ColorNames.all.map(\.0)).count, ColorNames.all.count, "duplicate names")
+        XCTAssertTrue(ColorNames.all.allSatisfy { ColorMath.rgb(hex: $0.1) != nil })
+    }
+
     func testFlatImageIsOneColor() throws {
         let img = image { c, s in c.setFillColor(UIColor(red: 197 / 255, green: 75 / 255, blue: 54 / 255, alpha: 1).cgColor); c.fill(CGRect(origin: .zero, size: s)) }
         let r = Analyzer.analyse(try XCTUnwrap(PixelBuffer(img)))
