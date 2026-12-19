@@ -40,6 +40,7 @@ struct CaptureRevealView: View {
                 Text(reveal.tone.hex).font(.system(size: 56, weight: .semibold, design: .monospaced))
                     .minimumScaleFactor(0.5).lineLimit(1)
                 Text(reveal.tone.name).font(.title3.weight(.medium)).opacity(0.85).lineLimit(2)
+                Text(reveal.tone.descriptor).font(.subheadline).opacity(0.65)
             }
             .foregroundStyle(ink)
             .padding(.horizontal, 24).padding(.bottom, 64)

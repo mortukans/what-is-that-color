@@ -384,7 +384,9 @@ struct SceneResultsSheet: View {
     private func header(_ t: Tone, share: Int) -> some View {
         HStack(alignment: .top) {
             Button { openTone(t) } label: { VStack(alignment: .leading, spacing: 2) {
-                Text(t.name).font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true); Text(t.hex).font(.body.monospaced()).fixedSize()
+                Text(t.name).font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                Text(t.descriptor).font(.subheadline).foregroundStyle(Color.labelSecondary).fixedSize(horizontal: false, vertical: true)
+                Text(t.hex).font(.body.monospaced()).fixedSize()
                 Text("About \(share)% of the \(scan.crop == nil ? "image" : "selected area")").font(.footnote).foregroundStyle(Color.labelSecondary)
             } }.buttonStyle(.plain)
             Spacer()
@@ -414,7 +416,7 @@ struct SpotInspector: View {
         VStack(alignment: .leading, spacing: 10) {
             if let t = scan.reading {
                 HStack(alignment: .top) {
-                    Button { openTone(t) } label: { VStack(alignment: .leading) { Text(t.name).font(.title2.weight(.semibold)); Text(t.hex).font(.body.monospaced()); Text("\(scan.size.pixels) × \(scan.size.pixels) px sample").font(.footnote).foregroundStyle(Color.labelSecondary) } }.buttonStyle(.plain)
+                    Button { openTone(t) } label: { VStack(alignment: .leading) { Text(t.name).font(.title2.weight(.semibold)); Text(t.descriptor).font(.subheadline).foregroundStyle(Color.labelSecondary); Text(t.hex).font(.body.monospaced()); Text("\(scan.size.pixels) × \(scan.size.pixels) px sample").font(.footnote).foregroundStyle(Color.labelSecondary) } }.buttonStyle(.plain)
                     Spacer(); FavoriteButton(isOn: store.isFavorite(t.hex)) { store.toggleFavorite(t, source: scan.sourceKind) }
                 }
                 HStack { SecondaryButton(title: "Copy HEX", symbol: "doc.on.doc") { UIPasteboard.general.string = t.hex }; PrimaryButton(title: "Add to Palette") { openTone(t) } }
