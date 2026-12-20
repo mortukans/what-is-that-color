@@ -34,6 +34,8 @@ final class ScanSession {
     var photosOpened = 0            // bumps each time a photo is opened, so the scanner can play the capture reveal
     private var analysing = false
     private var loadTask: Task<Void, Never>?
+    /// The capture pour in progress, if any. Kept here (not in the view) so it survives view rebuilds.
+    var reveal: CaptureReveal?
 
     var isLive: Bool { source == .camera && !isFrozen }
     var sourceKind: SourceKind { source == .photo ? .photo : .camera }
@@ -111,10 +113,17 @@ final class ScanSession {
                 self.image = img; self.pixels = px
                 if self.mode == .spot {
                     if self.target == nil, let px { self.target = CGPoint(x: px.width / 2, y: px.height / 2) }
-                    if let spot { self.reading = spot }
-                } else if let res { self.result = res }
+                    if let spot, !Self.sameLook(self.reading, spot) { self.reading = spot }
+                } else if let res, !Self.sameLook(self.result?.lead?.tone, res.lead?.tone) { self.result = res }
             }
         }
+    }
+
+    /// Live readout hysteresis: ignore frame-to-frame changes the eye would not call a different colour,
+    /// so the name does not flicker between neighbours (Steel Gray / Ash Gray / Pewter) while the phone moves.
+    nonisolated static func sameLook(_ a: Tone?, _ b: Tone?) -> Bool {
+        guard let a, let b else { return false }
+        return ColorMath.deltaE2000(ColorMath.lab(a.rgb), ColorMath.lab(b.rgb)) < 3.5
     }
 
     /// Shutter: stop the frame immediately, then analyse it fully.

@@ -15,7 +15,6 @@ struct ScannerView: View {
     @State private var lens: LensMorph?
     @State private var showTip = true
     @State private var sheetHeight: CGFloat = 330
-    @State private var reveal: CaptureReveal?
     /// UI tests turn the reveal off so timed screenshots stay stable, except the test that captures it.
     private var revealEnabled: Bool { store.settings.captureEffect && (!LaunchConfig.uiTest || LaunchConfig.args.contains("-captureEffect")) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -46,10 +45,11 @@ struct ScannerView: View {
             .overlay { lensOverlay }
             .overlay { if scan.isLoading { loading } }
             .overlay {
-                if let r = reveal {
+                if let r = scan.reveal {
                     CaptureRevealView(reveal: r, reduceMotion: reduceMotion || LaunchConfig.args.contains("-reduceMotion"),
-                                      haptics: store.settings.haptics) { if reveal == r { reveal = nil } }
+                                      haptics: store.settings.haptics) { if scan.reveal == r { scan.reveal = nil } }
                         .id(r.id)
+                        .transition(.identity)
                 }
             }
         }
@@ -57,9 +57,9 @@ struct ScannerView: View {
         .photosPicker(isPresented: $showPicker, selection: $pickedItem, matching: .images, photoLibrary: .shared())
         .onChange(of: pickedItem) { _, item in if let item { scan.open(item); pickedItem = nil } }
         .onChange(of: scan.photosOpened) { _, _ in
-            if revealEnabled, let tone = scan.result?.lead?.tone { reveal = CaptureReveal(tone: tone, label: "Main color in photo") }
+            if revealEnabled, let tone = scan.result?.lead?.tone { scan.reveal = CaptureReveal(tone: tone, label: "Main color in photo") }
         }
-        .onChange(of: scan.isFrozen) { _, frozen in if !frozen { reveal = nil } }
+        .onChange(of: scan.isFrozen) { _, frozen in if !frozen { scan.reveal = nil } }
         .onAppear {
             scan.size = store.settings.sampleSize
             if scan.isLive {
@@ -264,7 +264,7 @@ struct ScannerView: View {
                             // Freeze first so the reveal shows exactly what the results will say; the pour replaces the lens outline.
                             scan.freeze(from: nil)
                             let caught = scan.mode == .spot ? scan.reading : scan.result?.lead?.tone
-                            if let caught { reveal = CaptureReveal(tone: caught, label: scan.mode == .spot ? "Spot" : "Main color") }
+                            if let caught { scan.reveal = CaptureReveal(tone: caught, label: scan.mode == .spot ? "Spot" : "Main color") }
                             return
                         }
                         lens = LensMorph(from: CGRect(x: (scan.target.map { toScreen($0, area).x } ?? c.x) - 26, y: (scan.target.map { toScreen($0, area).y } ?? c.y) - 26, width: 52, height: 52),
@@ -347,6 +347,7 @@ struct SceneResultsSheet: View {
                             ToneChip(tone: s.tone, size: 44)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(s.tone.name).font(.headline).fixedSize(horizontal: false, vertical: true)
+                                Text(s.tone.descriptor).font(.footnote).foregroundStyle(Color.labelSecondary).fixedSize(horizontal: false, vertical: true)
                                 Text(s.tone.hex).font(.footnote.monospaced()).fixedSize()
                                 Text("About \(s.share)%").font(.footnote).foregroundStyle(Color.labelSecondary).fixedSize(horizontal: false, vertical: true)
                             }
@@ -356,7 +357,7 @@ struct SceneResultsSheet: View {
                 } }
             } else {
                 HStack(alignment: .top) { ForEach(result.tones.prefix(2)) { s in
-                    Button { openTone(s.tone) } label: { VStack(alignment: .leading, spacing: 4) { ToneChip(tone: s.tone, size: 52); Text(s.tone.name).font(.headline); Text(s.tone.hex).font(.footnote.monospaced()); Text("About \(s.share)%").font(.footnote).foregroundStyle(Color.labelSecondary) } }
+                    Button { openTone(s.tone) } label: { VStack(alignment: .leading, spacing: 4) { ToneChip(tone: s.tone, size: 52); Text(s.tone.name).font(.headline); Text(s.tone.descriptor).font(.footnote).foregroundStyle(Color.labelSecondary); Text(s.tone.hex).font(.footnote.monospaced()); Text("About \(s.share)%").font(.footnote).foregroundStyle(Color.labelSecondary) } }
                         .buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading)
                 } }
             }

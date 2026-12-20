@@ -59,6 +59,23 @@ final class AnalyzerTests: XCTestCase {
         XCTAssertEqual(r.tones.first?.tone.hex, "#C54B36")
         XCTAssertEqual(r.tones.first?.share, 100)
     }
+    func testDenimAndWarmBeigeStayApart() throws {
+        // Real-device bug: blue jeans under a warm lamp merged with the beige wall and read as neutral "Concrete Gray".
+        let img = image { c, s in
+            c.setFillColor(UIColor(red: 0x7E / 255, green: 0x8B / 255, blue: 0x96 / 255, alpha: 1).cgColor); c.fill(CGRect(x: 0, y: 0, width: s.width * 0.6, height: s.height))
+            c.setFillColor(UIColor(red: 0x9A / 255, green: 0x93 / 255, blue: 0x8A / 255, alpha: 1).cgColor); c.fill(CGRect(x: s.width * 0.6, y: 0, width: s.width * 0.4, height: s.height))
+        }
+        let r = Analyzer.analyse(try XCTUnwrap(PixelBuffer(img)))
+        XCTAssertEqual(r.tones.first?.tone.hex, "#7E8B96")
+        XCTAssertGreaterThanOrEqual(r.tones.count, 2)
+    }
+    func testLiveReadoutIgnoresTinyChanges() {
+        let a = Naming.tone(measured: ColorMath.rgb(hex: "#6F7678")!), b = Naming.tone(measured: ColorMath.rgb(hex: "#717878")!)
+        let far = Naming.tone(measured: ColorMath.rgb(hex: "#7E8B96")!)
+        XCTAssertTrue(ScanSession.sameLook(a, b))
+        XCTAssertFalse(ScanSession.sameLook(a, far))
+        XCTAssertFalse(ScanSession.sameLook(nil, a))
+    }
     func testHalfAndHalfIsATie() throws {
         let img = image { c, s in
             c.setFillColor(UIColor.white.cgColor); c.fill(CGRect(origin: .zero, size: s))

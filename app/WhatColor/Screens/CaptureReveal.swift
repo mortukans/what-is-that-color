@@ -48,6 +48,7 @@ struct CaptureRevealView: View {
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         }
         .ignoresSafeArea()
+        .compositingGroup()
         .opacity(leaving || (reduceMotion && !shown) ? 0 : 1)
         .scaleEffect(leaving && !reduceMotion ? 1.06 : 1)
         .contentShape(Rectangle())
