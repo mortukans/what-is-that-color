@@ -65,7 +65,7 @@ struct SampleLoupe: View {
     }
 }
 
-/// Floating readout over the camera. Name/code fade 120 ms; chip changes instantly; height fixed for two-line names.
+/// Floating readout over the camera. Name, code and chip change instantly (a cross-fade overlapped two names); height fixed for two-line names.
 struct LiveReadout: View {
     let tone: Tone?
     var detail: String
@@ -80,7 +80,7 @@ struct LiveReadout: View {
                 .frame(width: 52, height: 52)
             VStack(alignment: .leading, spacing: 2) {
                 Text(tone?.name ?? "Move over a color").font(.title3.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.85)
-                    .contentTransition(.opacity)
+                    .contentTransition(.identity)
                 HStack(spacing: 6) {
                     Text(tone?.hex ?? "—").font(.footnote.monospaced()).accessibilityLabel("Code \(tone?.hex ?? "none")")
                     Text(detail).font(.footnote).foregroundStyle(.white.opacity(0.8))
@@ -94,7 +94,6 @@ struct LiveReadout: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-            .animation(.linear(duration: 0.12), value: tone?.hex)
             FavoriteButton(isOn: isFavorite, action: onFavorite).foregroundStyle(.white)
         }
         .padding(12)

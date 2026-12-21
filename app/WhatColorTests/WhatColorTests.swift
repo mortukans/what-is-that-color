@@ -69,6 +69,18 @@ final class AnalyzerTests: XCTestCase {
         XCTAssertEqual(r.tones.first?.tone.hex, "#7E8B96")
         XCTAssertGreaterThanOrEqual(r.tones.count, 2)
     }
+    func testCaptureRevealTimeline() {
+        let r = CaptureReveal(tone: Naming.tone(measured: ColorMath.rgb(hex: "#7E8B96")!), label: "Main color")
+        XCTAssertEqual(r.frame(at: 0).t, 0, accuracy: 0.001)
+        XCTAssertGreaterThan(r.frame(at: 0.4).t, 0.4)                 // colour is visibly pouring
+        XCTAssertEqual(r.frame(at: 1.2).t, 1, accuracy: 0.001)        // screen full
+        XCTAssertEqual(r.frame(at: 1.2).text, 1, accuracy: 0.001)     // code shown
+        XCTAssertEqual(r.frame(at: 1.2).opacity, 1, accuracy: 0.001)
+        XCTAssertEqual(r.frame(at: r.duration).opacity, 0, accuracy: 0.001)
+        let rm = CaptureReveal(tone: r.tone, label: "Spot", reduceMotion: true)
+        XCTAssertEqual(rm.frame(at: 0.7).opacity, 1, accuracy: 0.001)
+        XCTAssertEqual(rm.frame(at: rm.duration).opacity, 0, accuracy: 0.001)
+    }
     func testLiveReadoutIgnoresTinyChanges() {
         let a = Naming.tone(measured: ColorMath.rgb(hex: "#6F7678")!), b = Naming.tone(measured: ColorMath.rgb(hex: "#717878")!)
         let far = Naming.tone(measured: ColorMath.rgb(hex: "#7E8B96")!)
