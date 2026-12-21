@@ -259,8 +259,9 @@ struct ScannerView: View {
                         let c = CGPoint(x: area.midX, y: area.height - 150)
                         if revealEnabled {
                             // Freeze first so the reveal shows exactly what the results will say; the pour replaces the lens outline.
+                            let shown = scan.mode == .spot ? scan.reading : scan.result?.lead?.tone   // what the live readout said
                             scan.freeze(from: nil)
-                            let caught = scan.mode == .spot ? scan.reading : scan.result?.lead?.tone
+                            let caught = (scan.mode == .spot ? scan.reading : scan.result?.lead?.tone) ?? shown
                             if let caught { playReveal(caught, scan.mode == .spot ? "Spot" : "Main color") }
                             else { RevealLog.add("shutter: no colour read yet, no animation") }
                             return

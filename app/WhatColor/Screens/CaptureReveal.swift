@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 /// One capture to celebrate: the colour that was just read, and what it is (spot, main colour of the frame, photo).
-/// The whole effect is a pure function of elapsed time from a display-link clock, so it cannot be lost to a
-/// view rebuild, a cancelled task or a dropped implicit animation (all of which skipped the pour on real devices).
+/// `frame(at:)` describes the whole effect as a function of time; `CaptureOverlay` turns it into Core Animation
+/// keyframes that play in their own window, outside SwiftUI (SwiftUI-driven versions skipped on real devices).
 struct CaptureReveal: Identifiable, Equatable {
     let id = UUID()
     var tone: Tone
@@ -42,94 +42,194 @@ struct CaptureReveal: Identifiable, Equatable {
     static func add(_ s: String) { lines.append("\(fmt.string(from: Date()))  \(s)"); if lines.count > 60 { lines.removeFirst(lines.count - 60) } }
 }
 
-/// Drives the pour from the display refresh (CADisplayLink), owned by the session. Each tick writes
-/// `ScanSession.revealElapsed`, which redraws the overlay; no SwiftUI animation, task timing or view state involved.
-@MainActor final class RevealClock: NSObject {
-    private var link: CADisplayLink?
-    private var origin: CFTimeInterval?
-    private var tick: (Double) -> Bool = { _ in false }
-    /// `tick` gets seconds since the first frame; return false to stop.
-    func start(_ tick: @escaping (Double) -> Bool) {
-        stop(); origin = nil; self.tick = tick
-        let l = CADisplayLink(target: self, selector: #selector(step(_:)))
-        l.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 60)
-        l.add(to: .main, forMode: .common); link = l
+/// The capture pour's leading edge: a soft wave that comes down evenly across the whole top of the screen
+/// (not out of the Dynamic Island). `t` is already eased by `CaptureReveal.frame(at:)`.
+enum CapturePour {
+    static func edge(t: Double, in r: CGRect) -> [CGPoint] {
+        let W = r.width, H = r.height
+        let base = -30 + t * (H + 64)
+        var pts: [CGPoint] = []
+        var x = W
+        while x >= 0 {
+            let wave = (sin(x / 53 + t * 7) * 22 + sin(x / 23 - t * 11) * 8) * (1 - t) + sin(x / 97 + t * 3) * 12 * sin(t * .pi)
+            pts.append(CGPoint(x: x, y: max(0, base + wave)))
+            x -= 6
+        }
+        if pts.last?.x != 0 { pts.append(CGPoint(x: 0, y: pts.last?.y ?? 0)) }
+        return pts
     }
-    func stop() { link?.invalidate(); link = nil }
-    @objc private func step(_ l: CADisplayLink) {
-        if origin == nil { origin = l.timestamp }
-        if !tick(l.timestamp - (origin ?? l.timestamp)) { stop() }
+    static func fill(t: Double, in r: CGRect) -> CGPath {
+        let p = CGMutablePath()
+        p.move(to: .zero); p.addLine(to: CGPoint(x: r.width, y: 0))
+        for pt in edge(t: t, in: r) { p.addLine(to: pt) }
+        p.closeSubpath()
+        return p
+    }
+    static func rim(t: Double, in r: CGRect) -> CGPath {
+        let p = CGMutablePath(), pts = edge(t: t, in: r)
+        guard let first = pts.first else { return p }
+        p.move(to: first)
+        for pt in pts.dropFirst() { p.addLine(to: pt) }
+        return p
     }
 }
 
 extension ScanSession {
-    /// Starts the pour: sets the reveal and runs the display-link clock until it has played out.
+    /// Starts the pour for a capture. It plays in `CaptureOverlay`'s own window; `reveal` mirrors whether it is up.
     func showReveal(tone: Tone, label: String, reduceMotion: Bool, haptics: Bool) {
         let r = CaptureReveal(tone: tone, label: label, reduceMotion: reduceMotion)
         RevealLog.add("start \(label) \(tone.hex)\(reduceMotion ? " (reduce motion)" : "")")
-        revealElapsed = 0
         reveal = r
-        var buzzed = false, firstTick = true
-        revealClock.start { [weak self] e in
-            guard let self, self.reveal == r else { RevealLog.add("clock stopped: reveal replaced or cleared"); return false }
-            if firstTick { firstTick = false; RevealLog.add("first frame") }
-            self.revealElapsed = e
-            if haptics, !buzzed, e >= r.textAt { buzzed = true; UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-            if e >= r.duration + 0.02 { self.reveal = nil; RevealLog.add(String(format: "finished after %.2f s", e)); return false }
-            return true
-        }
+        CaptureOverlay.shared.play(r, haptics: haptics) { [weak self] in if self?.reveal == r { self?.reveal = nil } }
     }
     func endReveal(_ why: String) {
-        guard reveal != nil else { return }
-        RevealLog.add("ended: \(why)")
-        reveal = nil; revealClock.stop()
+        CaptureOverlay.shared.cancel(why)
+        reveal = nil
     }
 }
 
 /// Shutter / photo moment: the read colour pours down from the top with a glowing rim, fills the screen,
 /// shows its code, then lifts away to reveal the results. About 2 s; a tap skips it. Reduce Motion: a short fade.
-/// A plain drawing of `elapsed`: the session's display-link clock moves it.
-struct CaptureRevealView: View {
-    let reveal: CaptureReveal
-    let elapsed: Double
-    var onSkip: () -> Void
+///
+/// It runs in its own window above the whole app and is animated by Core Animation keyframes, so once started it
+/// plays on the render server: SwiftUI updates, tab-bar changes, scanner rebuilds or a busy main thread can't drop it.
+@MainActor final class CaptureOverlay {
+    static let shared = CaptureOverlay()
+    private var window: UIWindow?
+    private var currentID: UUID?
+    private var onEnd: (() -> Void)?
 
-    private var ink: Color { ColorMath.onColor(reveal.tone.rgb) }
-
-    var body: some View {
-        let f = reveal.frame(at: elapsed)
-        ZStack(alignment: .bottomLeading) {
-            FloodShape(t: f.t).fill(reveal.tone.color)
-            if !reveal.reduceMotion {
-                FloodEdge(t: f.t).stroke(.white, style: StrokeStyle(lineWidth: 14, lineCap: .round, lineJoin: .round))
-                    .blur(radius: 10).opacity(0.75 * f.rim)
-                FloodEdge(t: f.t).stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                    .opacity(0.95 * f.rim)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text(reveal.label.uppercased()).font(.caption.weight(.semibold)).tracking(1.4).opacity(0.7)
-                Text(reveal.tone.hex).font(.system(size: 56, weight: .semibold, design: .monospaced))
-                    .minimumScaleFactor(0.5).lineLimit(1)
-                Text(reveal.tone.name).font(.title3.weight(.medium)).opacity(0.85).lineLimit(2)
-                Text(reveal.tone.descriptor).font(.subheadline).opacity(0.65)
-            }
-            .foregroundStyle(ink)
-            .padding(.horizontal, 24).padding(.bottom, 64)
-            .opacity(f.text).offset(y: 18 * (1 - f.text))
-            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    func play(_ r: CaptureReveal, haptics: Bool, onEnd: @escaping () -> Void) {
+        finish(nil)
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else {
+            RevealLog.add("no window scene, skipped"); onEnd(); return
         }
-        .ignoresSafeArea()
-        .compositingGroup()
-        .opacity(f.opacity)
-        .scaleEffect(f.scale)
-        .ignoresSafeArea()
-        .contentShape(Rectangle())
-        .onTapGesture { if elapsed > 0.5 { onSkip() } }   // no accidental skip right after the shutter
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(reveal.label): \(reveal.tone.name), \(reveal.tone.hex)")
-        .accessibilityHint("Tap to see the results")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { onSkip() }
-        .transaction { $0.animation = nil }
+        let w = UIWindow(windowScene: scene)
+        w.windowLevel = .alert + 1
+        w.backgroundColor = .clear
+        w.rootViewController = CaptureOverlayController(reveal: r, size: w.bounds.size) { [weak self] in self?.tapped(r.id) }
+        w.isHidden = false
+        window = w; currentID = r.id; self.onEnd = onEnd
+        RevealLog.add("overlay on screen")
+        if haptics {
+            DispatchQueue.main.asyncAfter(deadline: .now() + r.textAt) { [weak self] in
+                MainActor.assumeIsolated { if self?.currentID == r.id { UIImpactFeedbackGenerator(style: .light).impactOccurred() } }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + r.duration + 0.05) { [weak self] in
+            MainActor.assumeIsolated { if self?.currentID == r.id { self?.finish("finished") } }
+        }
+    }
+    func cancel(_ why: String) { if window != nil { finish(why) } }
+    private func tapped(_ id: UUID) { if currentID == id { finish("tapped") } }
+    private func finish(_ why: String?) {
+        guard let w = window else { return }
+        if let why { RevealLog.add("ended: \(why)") }
+        w.isHidden = true; window = nil; currentID = nil
+        let e = onEnd; onEnd = nil; e?()
+    }
+}
+
+/// Builds the pour once and hands every moment of it to Core Animation as keyframes sampled from `frame(at:)`.
+final class CaptureOverlayController: UIViewController {
+    private let reveal: CaptureReveal
+    private let size: CGSize
+    private let onTap: () -> Void
+    private let started = CACurrentMediaTime()
+
+    init(reveal: CaptureReveal, size: CGSize, onTap: @escaping () -> Void) {
+        self.reveal = reveal; self.size = size; self.onTap = onTap
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        view.isAccessibilityElement = true
+        view.accessibilityLabel = "\(reveal.label): \(reveal.tone.name), \(reveal.tone.hex)"
+        view.accessibilityHint = "Tap to see the results"
+        view.accessibilityTraits = .button
+        view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap)))
+        build()
+    }
+
+    /// No accidental skip from the shutter touch itself.
+    @objc private func tap() { if CACurrentMediaTime() - started > 0.5 { onTap() } }
+
+    private func build() {
+        let r = reveal, b = CGRect(origin: .zero, size: size)
+        let stage = UIView(frame: b)
+        view.addSubview(stage)
+
+        let fill = CAShapeLayer()
+        fill.frame = b
+        fill.fillColor = UIColor(r.tone.color).cgColor
+        stage.layer.addSublayer(fill)
+
+        var rims: [(CAShapeLayer, Double)] = []
+        if !r.reduceMotion {
+            for (width, alpha) in [(18.0, 0.22), (9.0, 0.35), (3.0, 0.95)] {   // soft glow under a bright line
+                let l = CAShapeLayer()
+                l.frame = b; l.fillColor = nil; l.strokeColor = UIColor.white.cgColor
+                l.lineWidth = width; l.lineCap = .round; l.lineJoin = .round
+                l.opacity = 0
+                stage.layer.addSublayer(l)
+                rims.append((l, alpha))
+            }
+        }
+
+        let ink = UIColor(ColorMath.onColor(r.tone.rgb))
+        func label(_ text: String, _ font: UIFont, _ alpha: CGFloat, lines: Int = 1) -> UILabel {
+            let l = UILabel()
+            l.text = text; l.font = font; l.textColor = ink.withAlphaComponent(alpha); l.numberOfLines = lines
+            l.adjustsFontForContentSizeCategory = false
+            return l
+        }
+        let caption = label(r.label.uppercased(), .systemFont(ofSize: 12, weight: .semibold), 0.7)
+        caption.attributedText = NSAttributedString(string: r.label.uppercased(), attributes: [.kern: 1.4, .font: UIFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: ink.withAlphaComponent(0.7)])
+        let hex = label(r.tone.hex, .monospacedSystemFont(ofSize: 56, weight: .semibold), 1)
+        hex.adjustsFontSizeToFitWidth = true; hex.minimumScaleFactor = 0.5
+        let name = label(r.tone.name, .systemFont(ofSize: 20, weight: .medium), 0.85, lines: 2)
+        let desc = label(r.tone.descriptor, .systemFont(ofSize: 15), 0.65)
+        let stack = UIStackView(arrangedSubviews: [caption, hex, name, desc])
+        stack.axis = .vertical; stack.alignment = .leading; stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stage.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: stage.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: stage.trailingAnchor, constant: -24),
+            stack.bottomAnchor.constraint(equalTo: stage.bottomAnchor, constant: -64),
+        ])
+        stage.layoutIfNeeded()
+
+        // Sample the timeline at 60 fps and play it as linear keyframes.
+        let n = max(2, Int((r.duration * 60).rounded(.up)))
+        let times = (0...n).map { Double($0) / Double(n) }
+        let frames = times.map { r.frame(at: $0 * r.duration) }
+        func anim(_ key: String, _ values: [Any]) -> CAKeyframeAnimation {
+            let a = CAKeyframeAnimation(keyPath: key)
+            a.values = values
+            a.keyTimes = times.map { NSNumber(value: $0) }
+            a.duration = r.duration
+            a.calculationMode = .linear
+            a.fillMode = .both
+            a.isRemovedOnCompletion = false
+            return a
+        }
+        fill.path = CapturePour.fill(t: 0, in: b)
+        fill.add(anim("path", frames.map { CapturePour.fill(t: $0.t, in: b) }), forKey: "pour")
+        let rimPaths = frames.map { CapturePour.rim(t: $0.t, in: b) }
+        for (l, alpha) in rims {
+            l.add(anim("path", rimPaths), forKey: "pour")
+            l.add(anim("opacity", frames.map { alpha * $0.rim }), forKey: "rim")
+        }
+        stack.layer.opacity = 0
+        stack.layer.add(anim("opacity", frames.map { $0.text }), forKey: "text")
+        stack.layer.add(anim("transform.translation.y", frames.map { 18 * (1 - $0.text) }), forKey: "rise")
+        stage.layer.opacity = 0                                   // the end state, if the animations were ever dropped
+        stage.layer.add(anim("opacity", frames.map { $0.opacity }), forKey: "fade")
+        stage.layer.add(anim("transform.scale", frames.map { $0.scale }), forKey: "scale")
     }
 }

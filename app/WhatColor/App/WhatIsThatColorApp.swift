@@ -89,14 +89,6 @@ struct RootView: View {
         .overlay(alignment: .top) {
             if let t = store.toast { ToastView(toast: t) { store.toast = nil }.padding(.top, 52).transition(.move(edge: .top).combined(with: .opacity)) }
         }
-        .overlay {
-            // Capture reveal sits above the tabs and the scanner, so tab-bar hiding or a scanner rebuild can't drop it.
-            if let r = scan.reveal {
-                CaptureRevealView(reveal: r, elapsed: scan.revealElapsed) { if scan.reveal == r { scan.endReveal("tapped") } }
-                    .id(r.id)
-                    .transition(.identity)
-            }
-        }
         .sheet(item: Binding(get: { router.editor }, set: { router.editor = $0 })) { d in PaletteEditorView(draft: d) }
         .sheet(item: Binding(get: { router.addTo.map(ToneList.init) }, set: { router.addTo = $0?.tones })) { l in AddToPaletteSheet(tones: l.tones) }
         .sheet(item: Binding(get: { router.export.map(PaletteRef.init) }, set: { router.export = $0?.id })) { r in ExportSheet(paletteID: r.id) }
