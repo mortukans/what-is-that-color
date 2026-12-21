@@ -175,6 +175,11 @@ final class ScreensUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.1); Shot.save(app, "11d_capture_spot_code")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap(); settle(1)
         Shot.save(app, "11e_capture_skipped")
+        // One tap on Retake while the colour is up goes straight back to the live camera.
+        app.buttons["Retake"].tap(); settle(1.5)
+        app.buttons["Freeze frame"].tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.11, dy: 0.105)).tap()
+        XCTAssertTrue(app.buttons["Freeze frame"].waitForExistence(timeout: 5))
     }
 
     func test10_LargestText() {

@@ -144,13 +144,15 @@ struct SettingsView: View {
 }
 #Preview("18 / Settings / Dark") { NavigationStack { SettingsView(cameraState: .ok) }.environment(AppStore.preview).preferredColorScheme(.dark) }
 
-/// TestFlight-only: what the capture animation did on this phone, newest last. Screenshot it after a skipped pour.
+/// TestFlight-only: what the capture animation did on this phone, newest first. Screenshot it after a skipped pour.
 struct RevealLogView: View {
     var body: some View {
         List {
             if RevealLog.lines.isEmpty { Text("Nothing yet. Use the camera, then come back.").foregroundStyle(.secondary) }
-            ForEach(Array(RevealLog.lines.enumerated()), id: \.offset) { _, l in Text(l).font(.caption.monospaced()) }
+            ForEach(Array(RevealLog.lines.reversed().enumerated()), id: \.offset) { _, l in Text(l).font(.caption.monospaced()) }
         }
+        .contentMargins(.bottom, 96, for: .scrollContent)
+        .toolbar { ShareLink(item: RevealLog.lines.joined(separator: "\n")) }
         .navigationTitle("Diagnostics log").navigationBarTitleDisplayMode(.inline)
     }
 }

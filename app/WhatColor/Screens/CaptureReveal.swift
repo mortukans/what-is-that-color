@@ -15,6 +15,8 @@ struct CaptureReveal: Identifiable, Equatable {
     static let pour = 0.8, textIn = 0.56, textFade = 0.32, hold = 0.95, exit = 0.3
     static let rmIn = 0.2, rmHold = 1.1, rmOut = 0.2
     var duration: Double { reduceMotion ? Self.rmIn + Self.rmHold + Self.rmOut : Self.textIn + Self.textFade + Self.hold + Self.exit }
+    /// When the colour starts lifting away and the results show through.
+    var fadeAt: Double { duration - (reduceMotion ? Self.rmOut : Self.exit) }
     var textAt: Double { reduceMotion ? 0 : Self.textIn }
 
     struct Frame { var t: Double; var text: Double; var opacity: Double; var scale: Double; var rim: Double }
@@ -80,7 +82,8 @@ extension ScanSession {
         let r = CaptureReveal(tone: tone, label: label, reduceMotion: reduceMotion)
         RevealLog.add("start \(label) \(tone.hex)\(reduceMotion ? " (reduce motion)" : "")")
         reveal = r
-        CaptureOverlay.shared.play(r, haptics: haptics) { [weak self] in if self?.reveal == r { self?.reveal = nil } }
+        let onRetake: (() -> Void)? = source == .camera ? { [weak self] in self?.retake() } : nil
+        CaptureOverlay.shared.play(r, haptics: haptics, onRetake: onRetake) { [weak self] in if self?.reveal == r { self?.reveal = nil } }
     }
     func endReveal(_ why: String) {
         CaptureOverlay.shared.cancel(why)
@@ -99,7 +102,7 @@ extension ScanSession {
     private var currentID: UUID?
     private var onEnd: (() -> Void)?
 
-    func play(_ r: CaptureReveal, haptics: Bool, onEnd: @escaping () -> Void) {
+    func play(_ r: CaptureReveal, haptics: Bool, onRetake: (() -> Void)?, onEnd: @escaping () -> Void) {
         finish(nil)
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else {
@@ -108,7 +111,11 @@ extension ScanSession {
         let w = OverlayWindow(windowScene: scene)
         w.windowLevel = .alert + 1
         w.backgroundColor = .clear
-        w.rootViewController = CaptureOverlayController(reveal: r, size: w.bounds.size) { [weak self] in self?.tapped(r.id) }
+        w.passThroughAt = CACurrentMediaTime() + r.fadeAt
+        w.rootViewController = CaptureOverlayController(reveal: r, size: w.bounds.size) { [weak self] onRetakeButton in
+            guard let self, self.currentID == r.id else { return }
+            if onRetakeButton, let onRetake { self.finish("tapped Retake"); onRetake() } else { self.finish("tapped") }
+        }
         w.isHidden = false
         window = w; currentID = r.id; self.onEnd = onEnd
         RevealLog.add("overlay on screen")
@@ -122,7 +129,6 @@ extension ScanSession {
         }
     }
     func cancel(_ why: String) { if window != nil { finish(why) } }
-    private func tapped(_ id: UUID) { if currentID == id { finish("tapped") } }
     private func finish(_ why: String?) {
         guard let w = window else { return }
         if let why { RevealLog.add("ended: \(why)") }
@@ -140,16 +146,20 @@ extension ScanSession {
 /// Never becomes the key window, so the app's own window keeps focus and touches the moment the pour ends.
 final class OverlayWindow: UIWindow {
     override var canBecomeKey: Bool { false }
+    /// From here on the results are showing through, so touches belong to the buttons underneath.
+    var passThroughAt: CFTimeInterval = .infinity
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        CACurrentMediaTime() >= passThroughAt ? nil : super.hitTest(point, with: event)
+    }
 }
 
 /// Builds the pour once and hands every moment of it to Core Animation as keyframes sampled from `frame(at:)`.
 final class CaptureOverlayController: UIViewController {
     private let reveal: CaptureReveal
     private let size: CGSize
-    private let onTap: () -> Void
-    private let started = CACurrentMediaTime()
+    private let onTap: (_ onRetakeButton: Bool) -> Void
 
-    init(reveal: CaptureReveal, size: CGSize, onTap: @escaping () -> Void) {
+    init(reveal: CaptureReveal, size: CGSize, onTap: @escaping (_ onRetakeButton: Bool) -> Void) {
         self.reveal = reveal; self.size = size; self.onTap = onTap
         super.init(nibName: nil, bundle: nil)
     }
@@ -162,12 +172,17 @@ final class CaptureOverlayController: UIViewController {
         view.accessibilityLabel = "\(reveal.label): \(reveal.tone.name), \(reveal.tone.hex)"
         view.accessibilityHint = "Tap to see the results"
         view.accessibilityTraits = .button
-        view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap)))
+        view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap(_:))))
         build()
     }
 
-    /// No accidental skip from the shutter touch itself.
-    @objc private func tap() { if CACurrentMediaTime() - started > 0.5 { onTap() } }
+    /// Any tap counts at once: on Retake it retakes, anywhere else it skips to the results. (The shutter's own touch
+    /// belongs to the app window, so it can't reach this.)
+    @objc private func tap(_ g: UITapGestureRecognizer) {
+        onTap(Self.isRetake(g.location(in: view), safeTop: view.safeAreaInsets.top))
+    }
+    /// The top-left corner where the scanner's Retake button sits under the pour (16 pt in, 8 pt down, 44 pt tall).
+    nonisolated static func isRetake(_ p: CGPoint, safeTop: CGFloat) -> Bool { p.x <= 130 && p.y <= safeTop + 64 }
 
     private func build() {
         let r = reveal, b = CGRect(origin: .zero, size: size)

@@ -69,6 +69,12 @@ final class AnalyzerTests: XCTestCase {
         XCTAssertEqual(r.tones.first?.tone.hex, "#7E8B96")
         XCTAssertGreaterThanOrEqual(r.tones.count, 2)
     }
+    func testPourTapsReachRetake() {
+        XCTAssertTrue(CaptureOverlayController.isRetake(CGPoint(x: 45, y: 92), safeTop: 62))
+        XCTAssertFalse(CaptureOverlayController.isRetake(CGPoint(x: 200, y: 92), safeTop: 62))
+        XCTAssertFalse(CaptureOverlayController.isRetake(CGPoint(x: 45, y: 400), safeTop: 62))
+    }
+
     func testCaptureRevealTimeline() {
         let r = CaptureReveal(tone: Naming.tone(measured: ColorMath.rgb(hex: "#7E8B96")!), label: "Main color")
         XCTAssertEqual(r.frame(at: 0).t, 0, accuracy: 0.001)
