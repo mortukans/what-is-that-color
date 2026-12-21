@@ -19,12 +19,17 @@ final class LiveCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     /// Called on the capture queue with an upright frame (at most ~7 per second).
     var onFrame: (@Sendable (CGImage) -> Void)?
     var onInterrupted: (@Sendable (Bool) -> Void)?
+    var onRuntimeError: (@Sendable (String) -> Void)?
 
     override init() {
         super.init()
         let nc = NotificationCenter.default
         observers.append(nc.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: nil) { [weak self] _ in self?.onInterrupted?(true) })
         observers.append(nc.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: session, queue: nil) { [weak self] _ in self?.onInterrupted?(false) })
+        observers.append(nc.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: nil) { [weak self] n in
+            let e = n.userInfo?[AVCaptureSessionErrorKey] as? NSError
+            self?.onRuntimeError?(e.map { "\($0.domain) \($0.code)" } ?? "unknown")
+        })
     }
     deinit { for o in observers { NotificationCenter.default.removeObserver(o) } }
 
@@ -35,6 +40,14 @@ final class LiveCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         }
     }
     func stop() { queue.async { [self] in if session.isRunning { session.stopRunning() } } }
+    /// Full stop and start, for a session that is "running" but delivers no frames.
+    func restart(front: Bool) {
+        queue.async { [self] in
+            if session.isRunning { session.stopRunning() }
+            configure(front: front)
+            session.startRunning()
+        }
+    }
 
     private func configure(front: Bool) {
         let position: AVCaptureDevice.Position = front ? .front : .back

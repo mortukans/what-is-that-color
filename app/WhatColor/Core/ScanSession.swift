@@ -33,6 +33,8 @@ final class ScanSession {
     var lensOrigin: CGPoint?        // screen point the freeze outline starts from
     var photosOpened = 0            // bumps each time a photo is opened, so the scanner can play the capture reveal
     private var analysing = false
+    private var awaitingFirstFrame = false
+    private var cameraWatch: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
     /// The capture pour in progress, if any. Kept here (not in the view) so it survives view rebuilds.
     var reveal: CaptureReveal?
@@ -56,8 +58,14 @@ final class ScanSession {
 
     init() {
         camera?.onFrame = { [weak self] cg in Task { @MainActor in self?.ingest(cg) } }
+        camera?.onRuntimeError = { [weak self] why in Task { @MainActor in
+            guard let self else { return }
+            RevealLog.add("camera error \(why)")
+            if self.isLive, self.cameraState == .ok { self.camera?.restart(front: self.facing == .front); self.watchCamera() }
+        } }
         camera?.onInterrupted = { [weak self] on in Task { @MainActor in
             guard let self else { return }
+            RevealLog.add(on ? "camera interrupted" : "camera interruption ended")
             if on { self.cameraState = .interrupted } else if self.cameraState == .interrupted { self.cameraState = .ok }
         } }
     }
@@ -78,13 +86,31 @@ final class ScanSession {
         if let camera {
             image = nil; pixels = nil
             camera.start(front: facing == .front)
+            RevealLog.add("camera start")
+            watchCamera()
         } else {
             // Simulator / UI tests: the bundled café photo stands in for the live feed.
             image = WelcomeArt.cafe; pixels = image.flatMap(PixelBuffer.init)
             refresh()
         }
     }
-    func stopCamera() { camera?.stop(); torchOn = false }
+    func stopCamera() { camera?.stop(); torchOn = false; cameraWatch?.cancel() }
+
+    /// Retake must always bring the live picture back: if no frame arrives soon after a start, restart the
+    /// session (up to twice). Every step goes to the TestFlight log.
+    private func watchCamera() {
+        awaitingFirstFrame = true
+        cameraWatch?.cancel()
+        cameraWatch = Task { @MainActor [weak self] in
+            for attempt in 1...2 {
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled, let self, self.isLive, self.cameraState == .ok, self.awaitingFirstFrame else { return }
+                RevealLog.add("camera: no frames after 2 s, restart \(attempt)")
+                self.analysing = false
+                self.camera?.restart(front: self.facing == .front)
+            }
+        }
+    }
     func flip() {
         facing = facing == .back ? .front : .back
         torchOn = false
@@ -96,7 +122,9 @@ final class ScanSession {
 
     /// A live frame: keep it as the current image and read it, one analysis at a time.
     private func ingest(_ cg: CGImage) {
-        guard isLive, !analysing else { return }
+        guard isLive else { return }
+        if awaitingFirstFrame { awaitingFirstFrame = false; cameraWatch?.cancel(); RevealLog.add("camera: first frame") }
+        guard !analysing else { return }
         analysing = true
         let mode = self.mode, target = self.target, size = self.size
         Task.detached(priority: .userInitiated) {
@@ -130,10 +158,11 @@ final class ScanSession {
     func freeze(from screenPoint: CGPoint?) {
         guard image != nil else { return }
         lensOrigin = screenPoint; isFrozen = true
+        RevealLog.add("freeze")
         camera?.stop(); torchOn = false
         analyse()
     }
-    func retake() { isFrozen = false; isCropping = false; crop = nil; inspected = nil; zoom = 1; startCamera() }
+    func retake() { RevealLog.add("retake"); CaptureOverlay.shared.cancel("retake"); isFrozen = false; isCropping = false; crop = nil; inspected = nil; zoom = 1; startCamera() }
 
     // MARK: Photos
 

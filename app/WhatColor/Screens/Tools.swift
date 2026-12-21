@@ -120,7 +120,7 @@ struct SettingsView: View {
             Section {
                 LabeledContent("Version", value: Self.version)
                 if Self.isTestFlight {
-                    NavigationLink("Capture animation log") { RevealLogView() }
+                    NavigationLink("Diagnostics log") { RevealLogView() }
                 }
             } footer: { Text("Camera readings vary with light and materials. For paint or print matching, compare against a physical sample.") }
         }
@@ -148,9 +148,9 @@ struct SettingsView: View {
 struct RevealLogView: View {
     var body: some View {
         List {
-            if RevealLog.lines.isEmpty { Text("Nothing yet. Tap the shutter, then come back.").foregroundStyle(.secondary) }
+            if RevealLog.lines.isEmpty { Text("Nothing yet. Use the camera, then come back.").foregroundStyle(.secondary) }
             ForEach(Array(RevealLog.lines.enumerated()), id: \.offset) { _, l in Text(l).font(.caption.monospaced()) }
         }
-        .navigationTitle("Capture animation log").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Diagnostics log").navigationBarTitleDisplayMode(.inline)
     }
 }

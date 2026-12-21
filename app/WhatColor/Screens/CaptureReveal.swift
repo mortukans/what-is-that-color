@@ -105,7 +105,7 @@ extension ScanSession {
         guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else {
             RevealLog.add("no window scene, skipped"); onEnd(); return
         }
-        let w = UIWindow(windowScene: scene)
+        let w = OverlayWindow(windowScene: scene)
         w.windowLevel = .alert + 1
         w.backgroundColor = .clear
         w.rootViewController = CaptureOverlayController(reveal: r, size: w.bounds.size) { [weak self] in self?.tapped(r.id) }
@@ -126,9 +126,20 @@ extension ScanSession {
     private func finish(_ why: String?) {
         guard let w = window else { return }
         if let why { RevealLog.add("ended: \(why)") }
-        w.isHidden = true; window = nil; currentID = nil
+        w.isUserInteractionEnabled = false
+        let wasKey = w.isKeyWindow
+        w.isHidden = true; w.rootViewController = nil; window = nil; currentID = nil
+        // Hand touches and focus straight back to the app's own window.
+        if wasKey || w.windowScene?.keyWindow == nil || w.windowScene?.keyWindow === w {
+            w.windowScene?.windows.first(where: { $0 !== w && !$0.isHidden && $0.windowLevel == .normal })?.makeKey()
+        }
         let e = onEnd; onEnd = nil; e?()
     }
+}
+
+/// Never becomes the key window, so the app's own window keeps focus and touches the moment the pour ends.
+final class OverlayWindow: UIWindow {
+    override var canBecomeKey: Bool { false }
 }
 
 /// Builds the pour once and hands every moment of it to Core Animation as keyframes sampled from `frame(at:)`.
