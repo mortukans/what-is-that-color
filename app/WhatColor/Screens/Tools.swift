@@ -127,8 +127,6 @@ struct SettingsView: View {
         .contentMargins(.bottom, 96, for: .scrollContent)
         .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
     }
-    /// TestFlight installs carry a sandbox receipt; the App Store build hides the diagnostics row.
-    static var isTestFlight: Bool { Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" }
     static var version: String {
         let i = Bundle.main.infoDictionary
         return "\(i?["CFBundleShortVersionString"] as? String ?? "1.0") (\(i?["CFBundleVersion"] as? String ?? "1"))"
