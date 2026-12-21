@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// One capture to celebrate: the colour that was just read, and what it is (spot, main colour of the frame, photo).
-/// The whole effect is a pure function of the time since the overlay first appeared, so it cannot be lost to a
+/// The whole effect is a pure function of elapsed time from a display-link clock, so it cannot be lost to a
 /// view rebuild, a cancelled task or a dropped implicit animation (all of which skipped the pour on real devices).
 struct CaptureReveal: Identifiable, Equatable {
     let id = UUID()
@@ -34,74 +34,97 @@ struct CaptureReveal: Identifiable, Equatable {
     }
 }
 
+/// Lifecycle log for the capture animation, readable in TestFlight builds (Settings › Capture animation log),
+/// so a skipped pour on a real phone tells us which step went missing.
+@MainActor enum RevealLog {
+    private(set) static var lines: [String] = []
+    private static let fmt: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm:ss.SSS"; return f }()
+    static func add(_ s: String) { lines.append("\(fmt.string(from: Date()))  \(s)"); if lines.count > 60 { lines.removeFirst(lines.count - 60) } }
+}
+
+/// Drives the pour from the display refresh (CADisplayLink), owned by the session. Each tick writes
+/// `ScanSession.revealElapsed`, which redraws the overlay; no SwiftUI animation, task timing or view state involved.
+@MainActor final class RevealClock: NSObject {
+    private var link: CADisplayLink?
+    private var origin: CFTimeInterval?
+    private var tick: (Double) -> Bool = { _ in false }
+    /// `tick` gets seconds since the first frame; return false to stop.
+    func start(_ tick: @escaping (Double) -> Bool) {
+        stop(); origin = nil; self.tick = tick
+        let l = CADisplayLink(target: self, selector: #selector(step(_:)))
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 60)
+        l.add(to: .main, forMode: .common); link = l
+    }
+    func stop() { link?.invalidate(); link = nil }
+    @objc private func step(_ l: CADisplayLink) {
+        if origin == nil { origin = l.timestamp }
+        if !tick(l.timestamp - (origin ?? l.timestamp)) { stop() }
+    }
+}
+
 extension ScanSession {
-    /// Starts the pour. The overlay lives at the app root (above tabs and scanner) and its clock starts on its first
-    /// drawn frame (`revealAppeared`), so a slow first frame or a scanner rebuild can't eat the effect.
-    /// A fallback clears it even if it is never drawn.
+    /// Starts the pour: sets the reveal and runs the display-link clock until it has played out.
     func showReveal(tone: Tone, label: String, reduceMotion: Bool, haptics: Bool) {
         let r = CaptureReveal(tone: tone, label: label, reduceMotion: reduceMotion)
-        revealHaptics = haptics
+        RevealLog.add("start \(label) \(tone.hex)\(reduceMotion ? " (reduce motion)" : "")")
+        revealElapsed = 0
         reveal = r
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(r.duration + 3))
-            if self?.reveal == r { self?.reveal = nil }
+        var buzzed = false, firstTick = true
+        revealClock.start { [weak self] e in
+            guard let self, self.reveal == r else { RevealLog.add("clock stopped: reveal replaced or cleared"); return false }
+            if firstTick { firstTick = false; RevealLog.add("first frame") }
+            self.revealElapsed = e
+            if haptics, !buzzed, e >= r.textAt { buzzed = true; UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+            if e >= r.duration + 0.02 { self.reveal = nil; RevealLog.add(String(format: "finished after %.2f s", e)); return false }
+            return true
         }
     }
-
-    /// Called by the overlay once, when it is first on screen; the timeline runs from here.
-    func revealAppeared(_ r: CaptureReveal, at origin: Date) {
-        let haptics = revealHaptics
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(max(0, r.textAt - Date().timeIntervalSince(origin))))
-            if haptics, self?.reveal == r { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-            try? await Task.sleep(for: .seconds(max(0, r.duration + 0.05 - Date().timeIntervalSince(origin))))
-            if self?.reveal == r { self?.reveal = nil }
-        }
+    func endReveal(_ why: String) {
+        guard reveal != nil else { return }
+        RevealLog.add("ended: \(why)")
+        reveal = nil; revealClock.stop()
     }
 }
 
 /// Shutter / photo moment: the read colour pours down from the top with a glowing rim, fills the screen,
 /// shows its code, then lifts away to reveal the results. About 2 s; a tap skips it. Reduce Motion: a short fade.
+/// A plain drawing of `elapsed`: the session's display-link clock moves it.
 struct CaptureRevealView: View {
     let reveal: CaptureReveal
-    var onAppear: (Date) -> Void = { _ in }
+    let elapsed: Double
     var onSkip: () -> Void
-    @State private var origin: Date?
 
     private var ink: Color { ColorMath.onColor(reveal.tone.rgb) }
 
     var body: some View {
-        TimelineView(.animation) { ctx in
-            let f = reveal.frame(at: origin.map { max(0, ctx.date.timeIntervalSince($0)) } ?? 0)
-            ZStack(alignment: .bottomLeading) {
-                FloodShape(t: f.t).fill(reveal.tone.color)
-                if !reveal.reduceMotion {
-                    FloodEdge(t: f.t).stroke(.white, style: StrokeStyle(lineWidth: 14, lineCap: .round, lineJoin: .round))
-                        .blur(radius: 10).opacity(0.75 * f.rim)
-                    FloodEdge(t: f.t).stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                        .opacity(0.95 * f.rim)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(reveal.label.uppercased()).font(.caption.weight(.semibold)).tracking(1.4).opacity(0.7)
-                    Text(reveal.tone.hex).font(.system(size: 56, weight: .semibold, design: .monospaced))
-                        .minimumScaleFactor(0.5).lineLimit(1)
-                    Text(reveal.tone.name).font(.title3.weight(.medium)).opacity(0.85).lineLimit(2)
-                    Text(reveal.tone.descriptor).font(.subheadline).opacity(0.65)
-                }
-                .foregroundStyle(ink)
-                .padding(.horizontal, 24).padding(.bottom, 64)
-                .opacity(f.text).offset(y: 18 * (1 - f.text))
-                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        let f = reveal.frame(at: elapsed)
+        ZStack(alignment: .bottomLeading) {
+            FloodShape(t: f.t).fill(reveal.tone.color)
+            if !reveal.reduceMotion {
+                FloodEdge(t: f.t).stroke(.white, style: StrokeStyle(lineWidth: 14, lineCap: .round, lineJoin: .round))
+                    .blur(radius: 10).opacity(0.75 * f.rim)
+                FloodEdge(t: f.t).stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                    .opacity(0.95 * f.rim)
             }
-            .ignoresSafeArea()
-            .compositingGroup()
-            .opacity(f.opacity)
-            .scaleEffect(f.scale)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(reveal.label.uppercased()).font(.caption.weight(.semibold)).tracking(1.4).opacity(0.7)
+                Text(reveal.tone.hex).font(.system(size: 56, weight: .semibold, design: .monospaced))
+                    .minimumScaleFactor(0.5).lineLimit(1)
+                Text(reveal.tone.name).font(.title3.weight(.medium)).opacity(0.85).lineLimit(2)
+                Text(reveal.tone.descriptor).font(.subheadline).opacity(0.65)
+            }
+            .foregroundStyle(ink)
+            .padding(.horizontal, 24).padding(.bottom, 64)
+            .opacity(f.text).offset(y: 18 * (1 - f.text))
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         }
         .ignoresSafeArea()
+        .compositingGroup()
+        .opacity(f.opacity)
+        .scaleEffect(f.scale)
+        .ignoresSafeArea()
         .contentShape(Rectangle())
-        .onTapGesture { if let o = origin, Date().timeIntervalSince(o) > 0.5 { onSkip() } }   // no accidental skip right after the shutter
-        .onAppear { if origin == nil { let now = Date(); origin = now; onAppear(now) } }
+        .onTapGesture { if elapsed > 0.5 { onSkip() } }   // no accidental skip right after the shutter
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(reveal.label): \(reveal.tone.name), \(reveal.tone.hex)")
         .accessibilityHint("Tap to see the results")

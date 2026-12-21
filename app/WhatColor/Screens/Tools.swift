@@ -119,11 +119,16 @@ struct SettingsView: View {
             }
             Section {
                 LabeledContent("Version", value: Self.version)
+                if Self.isTestFlight {
+                    NavigationLink("Capture animation log") { RevealLogView() }
+                }
             } footer: { Text("Camera readings vary with light and materials. For paint or print matching, compare against a physical sample.") }
         }
         .contentMargins(.bottom, 96, for: .scrollContent)
         .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
     }
+    /// TestFlight installs carry a sandbox receipt; the App Store build hides the diagnostics row.
+    static var isTestFlight: Bool { Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" }
     static var version: String {
         let i = Bundle.main.infoDictionary
         return "\(i?["CFBundleShortVersionString"] as? String ?? "1.0") (\(i?["CFBundleVersion"] as? String ?? "1"))"
@@ -140,3 +145,14 @@ struct SettingsView: View {
     return PaletteCardView(palette: Palette(name: "Sunday in Riga", tones: [f["tomato"]!, f["bay"]!, f["mist"]!])).scaleEffect(0.35)
 }
 #Preview("18 / Settings / Dark") { NavigationStack { SettingsView(cameraState: .ok) }.environment(AppStore.preview).preferredColorScheme(.dark) }
+
+/// TestFlight-only: what the capture animation did on this phone, newest last. Screenshot it after a skipped pour.
+struct RevealLogView: View {
+    var body: some View {
+        List {
+            if RevealLog.lines.isEmpty { Text("Nothing yet. Tap the shutter, then come back.").foregroundStyle(.secondary) }
+            ForEach(Array(RevealLog.lines.enumerated()), id: \.offset) { _, l in Text(l).font(.caption.monospaced()) }
+        }
+        .navigationTitle("Capture animation log").navigationBarTitleDisplayMode(.inline)
+    }
+}

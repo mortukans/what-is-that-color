@@ -92,7 +92,7 @@ struct RootView: View {
         .overlay {
             // Capture reveal sits above the tabs and the scanner, so tab-bar hiding or a scanner rebuild can't drop it.
             if let r = scan.reveal {
-                CaptureRevealView(reveal: r, onAppear: { scan.revealAppeared(r, at: $0) }) { if scan.reveal == r { scan.reveal = nil } }
+                CaptureRevealView(reveal: r, elapsed: scan.revealElapsed) { if scan.reveal == r { scan.endReveal("tapped") } }
                     .id(r.id)
                     .transition(.identity)
             }

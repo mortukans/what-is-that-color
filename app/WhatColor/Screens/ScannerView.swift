@@ -56,7 +56,7 @@ struct ScannerView: View {
         .onChange(of: scan.photosOpened) { _, _ in
             if revealEnabled, let tone = scan.result?.lead?.tone { playReveal(tone, "Main color in photo") }
         }
-        .onChange(of: scan.isFrozen) { _, frozen in if !frozen { scan.reveal = nil } }
+        .onChange(of: scan.isFrozen) { _, frozen in if !frozen { scan.endReveal("retake") } }
         .onAppear {
             scan.size = store.settings.sampleSize
             if scan.isLive {
@@ -262,6 +262,7 @@ struct ScannerView: View {
                             scan.freeze(from: nil)
                             let caught = scan.mode == .spot ? scan.reading : scan.result?.lead?.tone
                             if let caught { playReveal(caught, scan.mode == .spot ? "Spot" : "Main color") }
+                            else { RevealLog.add("shutter: no colour read yet, no animation") }
                             return
                         }
                         lens = LensMorph(from: CGRect(x: (scan.target.map { toScreen($0, area).x } ?? c.x) - 26, y: (scan.target.map { toScreen($0, area).y } ?? c.y) - 26, width: 52, height: 52),
