@@ -2,14 +2,13 @@ import SwiftUI
 import UIKit
 
 /// One capture to celebrate: the colour that was just read, and what it is (spot, main colour of the frame, photo).
-/// The whole effect is a pure function of the time since `start`, so it cannot be lost to a view rebuild,
-/// a cancelled task or a dropped implicit animation (all of which skipped the pour on real devices).
+/// The whole effect is a pure function of the time since the overlay first appeared, so it cannot be lost to a
+/// view rebuild, a cancelled task or a dropped implicit animation (all of which skipped the pour on real devices).
 struct CaptureReveal: Identifiable, Equatable {
     let id = UUID()
     var tone: Tone
     var label: String
     var reduceMotion = false
-    let start = Date()
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 
     // Timeline (seconds from start)
@@ -36,14 +35,26 @@ struct CaptureReveal: Identifiable, Equatable {
 }
 
 extension ScanSession {
-    /// Starts the pour and owns its end: the session (not the view) clears it after `duration`, so it always plays out.
+    /// Starts the pour. The overlay lives at the app root (above tabs and scanner) and its clock starts on its first
+    /// drawn frame (`revealAppeared`), so a slow first frame or a scanner rebuild can't eat the effect.
+    /// A fallback clears it even if it is never drawn.
     func showReveal(tone: Tone, label: String, reduceMotion: Bool, haptics: Bool) {
         let r = CaptureReveal(tone: tone, label: label, reduceMotion: reduceMotion)
+        revealHaptics = haptics
         reveal = r
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(r.textAt))
+            try? await Task.sleep(for: .seconds(r.duration + 3))
+            if self?.reveal == r { self?.reveal = nil }
+        }
+    }
+
+    /// Called by the overlay once, when it is first on screen; the timeline runs from here.
+    func revealAppeared(_ r: CaptureReveal, at origin: Date) {
+        let haptics = revealHaptics
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, r.textAt - Date().timeIntervalSince(origin))))
             if haptics, self?.reveal == r { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-            try? await Task.sleep(for: .seconds(r.duration - r.textAt + 0.05))
+            try? await Task.sleep(for: .seconds(max(0, r.duration + 0.05 - Date().timeIntervalSince(origin))))
             if self?.reveal == r { self?.reveal = nil }
         }
     }
@@ -53,13 +64,15 @@ extension ScanSession {
 /// shows its code, then lifts away to reveal the results. About 2 s; a tap skips it. Reduce Motion: a short fade.
 struct CaptureRevealView: View {
     let reveal: CaptureReveal
+    var onAppear: (Date) -> Void = { _ in }
     var onSkip: () -> Void
+    @State private var origin: Date?
 
     private var ink: Color { ColorMath.onColor(reveal.tone.rgb) }
 
     var body: some View {
         TimelineView(.animation) { ctx in
-            let f = reveal.frame(at: ctx.date.timeIntervalSince(reveal.start))
+            let f = reveal.frame(at: origin.map { max(0, ctx.date.timeIntervalSince($0)) } ?? 0)
             ZStack(alignment: .bottomLeading) {
                 FloodShape(t: f.t).fill(reveal.tone.color)
                 if !reveal.reduceMotion {
@@ -87,7 +100,8 @@ struct CaptureRevealView: View {
         }
         .ignoresSafeArea()
         .contentShape(Rectangle())
-        .onTapGesture { onSkip() }
+        .onTapGesture { if let o = origin, Date().timeIntervalSince(o) > 0.5 { onSkip() } }   // no accidental skip right after the shutter
+        .onAppear { if origin == nil { let now = Date(); origin = now; onAppear(now) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(reveal.label): \(reveal.tone.name), \(reveal.tone.hex)")
         .accessibilityHint("Tap to see the results")

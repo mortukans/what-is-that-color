@@ -49,13 +49,6 @@ struct ScannerView: View {
             .overlay(alignment: .bottom) { bottom(in: area) }
             .overlay { lensOverlay }
             .overlay { if scan.isLoading { loading } }
-            .overlay {
-                if let r = scan.reveal {
-                    CaptureRevealView(reveal: r) { if scan.reveal == r { scan.reveal = nil } }
-                        .id(r.id)
-                        .transition(.identity)
-                }
-            }
         }
         .toolbar(scan.isFrozen ? .hidden : .automatic, for: .tabBar)   // focused review hides the tab bar
         .photosPicker(isPresented: $showPicker, selection: $pickedItem, matching: .images, photoLibrary: .shared())

@@ -36,6 +36,7 @@ final class ScanSession {
     private var loadTask: Task<Void, Never>?
     /// The capture pour in progress, if any. Kept here (not in the view) so it survives view rebuilds.
     var reveal: CaptureReveal?
+    var revealHaptics = true
 
     var isLive: Bool { source == .camera && !isFrozen }
     var sourceKind: SourceKind { source == .photo ? .photo : .camera }
