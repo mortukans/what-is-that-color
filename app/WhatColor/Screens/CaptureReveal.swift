@@ -81,32 +81,35 @@ final class HangWatch: @unchecked Sendable {
 
 /// The capture pour's leading edge: a soft wave that comes down evenly across the whole top of the screen
 /// (not out of the Dynamic Island). `t` is already eased by `CaptureReveal.frame(at:)`.
+///
+/// Only the thin wavy edge is a shape that changes; it rides on a plain rectangle that slides down. Redrawing one
+/// screen-sized shape every frame made the pour stutter on phones.
 enum CapturePour {
-    static func edge(t: Double, in r: CGRect) -> [CGPoint] {
-        let W = r.width, H = r.height
-        let base = -30 + t * (H + 64)
+    /// How far above the edge's own origin the wavy strip reaches; the plain rectangle covers everything above it.
+    static let overlap: CGFloat = 60
+    /// Where the edge's origin is on screen.
+    static func base(t: Double, height: CGFloat) -> CGFloat { -30 + t * (height + 64) }
+    /// The edge, relative to `base`, from right to left.
+    static func edge(t: Double, width W: CGFloat) -> [CGPoint] {
         var pts: [CGPoint] = []
         var x = W
-        while x >= 0 {
+        while x > -6 {
             let wave = (sin(x / 53 + t * 7) * 22 + sin(x / 23 - t * 11) * 8) * (1 - t) + sin(x / 97 + t * 3) * 12 * sin(t * .pi)
-            pts.append(CGPoint(x: x, y: max(0, base + wave)))
+            pts.append(CGPoint(x: x, y: wave))
             x -= 6
         }
-        if pts.last?.x != 0 { pts.append(CGPoint(x: 0, y: pts.last?.y ?? 0)) }
         return pts
     }
-    static func fill(t: Double, in r: CGRect) -> CGPath {
+    static func strip(t: Double, width: CGFloat) -> CGPath {
         let p = CGMutablePath()
-        p.move(to: .zero); p.addLine(to: CGPoint(x: r.width, y: 0))
-        for pt in edge(t: t, in: r) { p.addLine(to: pt) }
+        p.move(to: CGPoint(x: -6, y: -overlap)); p.addLine(to: CGPoint(x: width, y: -overlap))
+        for pt in edge(t: t, width: width) { p.addLine(to: pt) }
         p.closeSubpath()
         return p
     }
-    static func rim(t: Double, in r: CGRect) -> CGPath {
-        let p = CGMutablePath(), pts = edge(t: t, in: r)
-        guard let first = pts.first else { return p }
-        p.move(to: first)
-        for pt in pts.dropFirst() { p.addLine(to: pt) }
+    static func rim(t: Double, width: CGFloat) -> CGPath {
+        let p = CGMutablePath()
+        p.addLines(between: edge(t: t, width: width))
         return p
     }
 }
@@ -224,10 +227,19 @@ final class CaptureOverlayController: UIViewController {
         let stage = UIView(frame: b)
         view.addSubview(stage)
 
-        let fill = CAShapeLayer()
-        fill.frame = b
-        fill.fillColor = UIColor(r.tone.color).cgColor
-        stage.layer.addSublayer(fill)
+        // Everything that pours sits in one layer that only slides; its origin is the wave's `base`.
+        let color = UIColor(r.tone.color).cgColor
+        let pour = CALayer()
+        pour.frame = b
+        stage.layer.addSublayer(pour)
+        let sheet = CALayer()
+        sheet.backgroundColor = color
+        sheet.frame = CGRect(x: 0, y: -b.height - 100, width: b.width, height: b.height + 100 - CapturePour.overlap + 1)
+        pour.addSublayer(sheet)
+        let strip = CAShapeLayer()
+        strip.frame = b
+        strip.fillColor = color
+        pour.addSublayer(strip)
 
         var rims: [(CAShapeLayer, Double)] = []
         if !r.reduceMotion {
@@ -236,7 +248,7 @@ final class CaptureOverlayController: UIViewController {
                 l.frame = b; l.fillColor = nil; l.strokeColor = UIColor.white.cgColor
                 l.lineWidth = width; l.lineCap = .round; l.lineJoin = .round
                 l.opacity = 0
-                stage.layer.addSublayer(l)
+                pour.addSublayer(l)
                 rims.append((l, alpha))
             }
         }
@@ -279,12 +291,28 @@ final class CaptureOverlayController: UIViewController {
             a.isRemovedOnCompletion = false
             return a
         }
-        fill.path = CapturePour.fill(t: 0, in: b)
-        fill.add(anim("path", frames.map { CapturePour.fill(t: $0.t, in: b) }), forKey: "pour")
-        let rimPaths = frames.map { CapturePour.rim(t: $0.t, in: b) }
-        for (l, alpha) in rims {
-            l.add(anim("path", rimPaths), forKey: "pour")
-            l.add(anim("opacity", frames.map { alpha * $0.rim }), forKey: "rim")
+        if r.reduceMotion {
+            pour.backgroundColor = color
+        } else {
+            // The wave only needs new shapes while it is moving; after that nothing is redrawn.
+            let pn = Int((CaptureReveal.pour * 60).rounded(.up))
+            let pTimes = (0...pn).map { Double($0) / Double(pn) }
+            let ts = pTimes.map { r.frame(at: $0 * CaptureReveal.pour).t }
+            func pourAnim(_ key: String, _ values: [Any]) -> CAKeyframeAnimation {
+                let a = anim(key, values)
+                a.keyTimes = pTimes.map { NSNumber(value: $0) }
+                a.duration = CaptureReveal.pour
+                return a
+            }
+            pour.add(pourAnim("transform.translation.y", ts.map { CapturePour.base(t: $0, height: b.height) }), forKey: "pour")
+            strip.path = CapturePour.strip(t: 1, width: b.width)
+            strip.add(pourAnim("path", ts.map { CapturePour.strip(t: $0, width: b.width) }), forKey: "wave")
+            let rimPaths = ts.map { CapturePour.rim(t: $0, width: b.width) }
+            for (l, alpha) in rims {
+                l.path = rimPaths.last
+                l.add(pourAnim("path", rimPaths), forKey: "wave")
+                l.add(anim("opacity", frames.map { alpha * $0.rim }), forKey: "rim")
+            }
         }
         stack.layer.opacity = 0
         stack.layer.add(anim("opacity", frames.map { $0.text }), forKey: "text")

@@ -1,16 +1,17 @@
-// Attach a build to the 1.0.0 version and submit it for App Review.
+// Attach a build to the VERSION below and submit it for App Review.
 //   node tools/asc/submit.mjs <buildNumber>
 import { asc } from './client.mjs';
 const APP_ID = '6848824920';
+const VERSION = '1.0.1';
 const buildNo = process.argv[2];
 if (!buildNo) throw new Error('usage: submit.mjs <buildNumber>');
 
 const vers = await asc('GET', `/apps/${APP_ID}/appStoreVersions?filter[platform]=IOS&limit=5`);
-const v = vers.data.find(x => x.attributes.versionString === '1.0.0');
+const v = vers.data.find(x => x.attributes.versionString === VERSION);
 console.log('version', v.id, v.attributes.appStoreState);
 
-const b = await asc('GET', `/builds?filter[app]=${APP_ID}&filter[version]=${buildNo}&limit=1`);
-const build = b.data[0];
+const b = await asc('GET', `/apps/${APP_ID}/builds?limit=30`);
+const build = b.data.find(x => x.attributes.version === buildNo);
 if (build?.attributes.processingState !== 'VALID') throw new Error(`build ${buildNo}: ${build?.attributes.processingState}`);
 await asc('PATCH', `/appStoreVersions/${v.id}/relationships/build`, { data: { type: 'builds', id: build.id } });
 console.log('attached build', buildNo);

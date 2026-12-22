@@ -3,7 +3,7 @@
 // URLs (support / privacy / marketing) are set only when SITE is reachable, so a dead link never goes to review.
 import { asc } from './client.mjs';
 
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const SITE = 'https://mortukans.github.io/whatcolor';
 const LOCALE = 'en-US';
 
@@ -51,7 +51,7 @@ const app = (await asc('GET', '/apps?filter[bundleId]=lv.whatcolor.app')).data[0
 const siteUp = await fetch(`${SITE}/privacy.html`).then(r => r.ok).catch(() => false);
 console.log('site reachable:', siteUp);
 
-// version: string must match the builds (1.0.0)
+// version: string must match the builds (VERSION)
 let ver = (await asc('GET', `/apps/${app.id}/appStoreVersions?filter[platform]=IOS&limit=5`)).data.find(v => v.attributes.appStoreState === 'PREPARE_FOR_SUBMISSION');
 if (ver.attributes.versionString !== VERSION) {
   ver = (await asc('PATCH', `/appStoreVersions/${ver.id}`, { data: { type: 'appStoreVersions', id: ver.id, attributes: { versionString: VERSION } } })).data;
