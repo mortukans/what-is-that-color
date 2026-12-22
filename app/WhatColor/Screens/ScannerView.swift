@@ -154,6 +154,9 @@ struct ScannerView: View {
             }
             if scan.isCropping { CropOverlay(scan: scan, imageRect: g.rect) }
         }
+        .frame(width: area.width, height: area.height, alignment: .topLeading)
+        // Live: end above the tab bar, so its glass always sits on black (the simulator's still photo used to run under it).
+        .clipShape(Rectangle().inset(by: scan.isLive ? 0 : -400))
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { v in

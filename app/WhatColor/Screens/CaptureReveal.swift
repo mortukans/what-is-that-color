@@ -72,7 +72,7 @@ final class HangWatch: @unchecked Sendable {
             let took = CACurrentMediaTime() - now
             queue.async { [self] in
                 waiting = false
-                guard took > 0.25, !suspended else { return }
+                guard took > 0.1, !suspended else { return }
                 DispatchQueue.main.async { MainActor.assumeIsolated { RevealLog.add(String(format: "app blocked for %.2f s", took)) } }
             }
         }
