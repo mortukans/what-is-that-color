@@ -175,6 +175,8 @@ final class ScreensUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.1); Shot.save(app, "11d_capture_spot_code")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap(); settle(1)
         Shot.save(app, "11e_capture_skipped")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.18)).tap(); settle(1)
+        Shot.save(app, "11f_spot_near_top")
         // One tap on Retake while the colour is up goes straight back to the live camera.
         app.buttons["Retake"].tap(); settle(1.5)
         app.buttons["Freeze frame"].tap()

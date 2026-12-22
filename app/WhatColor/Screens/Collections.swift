@@ -107,12 +107,12 @@ struct PalettesView: View {
                     NavigationLink(value: Route.palette(p.id)) {
                         VStack(alignment: .leading, spacing: 6) {
                             PaletteStrip(tones: p.tones, height: 64, corner: 14)
-                            HStack { VStack(alignment: .leading) { Text(p.name).font(.headline); Text("\(p.tones.count) colors").font(.footnote).foregroundStyle(Color.labelSecondary) }; Spacer()
+                            HStack { VStack(alignment: .leading) { Text(p.name).font(.headline); Text(p.countText).font(.footnote).foregroundStyle(Color.labelSecondary) }; Spacer()
                                 Menu { menu(p) } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }.accessibilityLabel("More for \(p.name)") }
                         }
                     }
                     .buttonStyle(.plain).contextMenu { menu(p) }
-                    .accessibilityLabel("\(p.name), \(p.tones.count) colors: \(p.tones.map(\.name).joined(separator: ", "))")
+                    .accessibilityLabel("\(p.name), \(p.countText): \(p.tones.map(\.name).joined(separator: ", "))")
                 } }.padding(16) }
             }
         }
@@ -424,3 +424,8 @@ struct FavoritePickerSheet: View {
     return PaletteEditorView(draft: PaletteDraft(tones: [f["tomato"]!, f["bay"]!, f["mist"]!])).environment(AppStore.preview).environment(Router())
 }
 #Preview("13 / Enter HEX") { ManualToneSheet { _ in } }
+
+extension Palette {
+    /// "1 color", "4 colors".
+    var countText: String { tones.count == 1 ? "1 color" : "\(tones.count) colors" }
+}

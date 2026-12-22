@@ -136,6 +136,14 @@ struct ScannerView: View {
             if scan.isLive, scan.camera != nil {
                 EmptyView()
             } else if let img = scan.image {
+                if scan.isFrozen, !scan.isCropping {
+                    // A Spot near the photo's edge (or a wide photo) leaves room above it: a soft copy of the photo fills it.
+                    Image(uiImage: img).resizable().scaledToFill()
+                        .frame(width: area.width + 80, height: area.height + 160).clipped()
+                        .blur(radius: 36, opaque: true).overlay(Color.black.opacity(0.25))
+                        .position(x: area.midX, y: area.midY)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
                 Image(uiImage: img).resizable().interpolation(.high)
                     .frame(width: g.rect.width, height: g.rect.height)
                     .scaleEffect(x: g.mirror ? -1 : 1, y: 1)
@@ -329,7 +337,10 @@ struct SceneResultsSheet: View {
         }
         .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 12)
         .frame(maxWidth: .infinity, maxHeight: expanded ? 560 : 330, alignment: .top)
-        .background(Color(.secondarySystemGroupedBackground), in: UnevenRoundedRectangle(topLeadingRadius: 34, topTrailingRadius: 34))
+        .background {   // down to the screen edge, under the home indicator
+            UnevenRoundedRectangle(topLeadingRadius: 34, topTrailingRadius: 34)
+                .fill(Color(.secondarySystemGroupedBackground)).ignoresSafeArea(edges: .bottom)
+        }
         .transition(.move(edge: .bottom))
     }
 
