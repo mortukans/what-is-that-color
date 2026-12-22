@@ -62,10 +62,16 @@ struct RootView: View {
         }
         .environment(router)
         .onAppear {
+            if SettingsView.isTestFlight { HangWatch.shared.start() }
             if let t = LaunchConfig.value("-tab") { router.tab = t == "favorites" ? .favorites : t == "palettes" ? .palettes : .scan }
         }
     }
     private func finishWelcome() { withAnimation(Motion.identity) { welcomeDone = true; store.hasCompletedWelcome = true } }
+
+    /// The live scanner is black in both themes, where ink on the tab bar would be invisible in light mode.
+    private var scannerIsDark: Bool {
+        router.tab == .scan && router.scanPath.isEmpty && (scan.source == .photo || scan.cameraState == .ok) && !scan.loadError
+    }
 
     private var tabs: some View {
         TabView(selection: Binding(get: { router.tab }, set: { router.select($0) })) {
@@ -74,18 +80,22 @@ struct RootView: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: Route.self, destination: destination)
             }
+            .tint(.ink)
             .tabItem { Label("Scan", systemImage: "camera.viewfinder") }.tag(Tab.scan)
 
             NavigationStack(path: $router.favoritesPath) {
                 FavoritesView().navigationDestination(for: Route.self, destination: destination)
             }
+            .tint(.ink)
             .tabItem { Label("Favorites", systemImage: "heart") }.tag(Tab.favorites)
 
             NavigationStack(path: $router.palettesPath) {
                 PalettesView().navigationDestination(for: Route.self, destination: destination)
             }
+            .tint(.ink)
             .tabItem { Label("Palettes", systemImage: "square.stack") }.tag(Tab.palettes)
         }
+        .tint(scannerIsDark ? .white : .ink)      // the selected tab; each tab's content keeps ink
         .overlay(alignment: .top) {
             if let t = store.toast { ToastView(toast: t) { store.toast = nil }.padding(.top, 52).transition(.move(edge: .top).combined(with: .opacity)) }
         }

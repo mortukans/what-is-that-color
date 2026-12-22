@@ -14,6 +14,7 @@ final class LiveCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     private var input: AVCaptureDeviceInput?
     private let ci = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!])
     private var lastFrame: CFTimeInterval = 0
+    private var paused = false                       // capture queue only
     private var observers: [NSObjectProtocol] = []
 
     /// Called on the capture queue with an upright frame (at most ~7 per second).
@@ -35,14 +36,18 @@ final class LiveCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
 
     func start(front: Bool) {
         queue.async { [self] in
+            paused = false
             configure(front: front)
             if !session.isRunning { session.startRunning() }
         }
     }
+    /// Frozen frame: the session keeps running so Retake is instant, but no frame is read.
+    func pause() { queue.async { [self] in paused = true } }
     func stop() { queue.async { [self] in if session.isRunning { session.stopRunning() } } }
     /// Full stop and start, for a session that is "running" but delivers no frames.
     func restart(front: Bool) {
         queue.async { [self] in
+            paused = false
             if session.isRunning { session.stopRunning() }
             configure(front: front)
             session.startRunning()
@@ -82,7 +87,7 @@ final class LiveCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         let now = CACurrentMediaTime()
-        guard now - lastFrame > 0.14, let pb = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        guard !paused, now - lastFrame > 0.14, let pb = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         lastFrame = now
         let image = CIImage(cvPixelBuffer: pb)
         guard let cg = ci.createCGImage(image, from: image.extent, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) else { return }

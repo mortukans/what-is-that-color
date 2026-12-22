@@ -66,8 +66,8 @@ struct ScannerView: View {
         }
         .onDisappear { scan.stopCamera() }
         .onChange(of: scenePhase) { _, p in
-            guard scan.isLive, scan.cameraState == .ok else { return }
-            if p == .active { scan.startCamera() } else { scan.stopCamera() }
+            // Always release the camera when leaving the app, also while a frame is frozen.
+            if p != .active { scan.stopCamera() } else if scan.isLive, scan.cameraState == .ok { scan.startCamera() }
         }
     }
 
@@ -127,9 +127,14 @@ struct ScannerView: View {
     @ViewBuilder private func photoLayer(in area: CGRect) -> some View {
         let g = geometry(area)
         ZStack(alignment: .topLeading) {
-            if scan.isLive, let cam = scan.camera {
+            // The preview stays mounted (hidden) while a frame is frozen: removing it as the session stops can block the app.
+            if let cam = scan.camera {
                 CameraPreview(session: cam.session).frame(width: area.width, height: area.height)
-                    .accessibilityLabel("Live camera")
+                    .opacity(scan.isLive ? 1 : 0)
+                    .accessibilityLabel("Live camera").accessibilityHidden(!scan.isLive)
+            }
+            if scan.isLive, scan.camera != nil {
+                EmptyView()
             } else if let img = scan.image {
                 Image(uiImage: img).resizable().interpolation(.high)
                     .frame(width: g.rect.width, height: g.rect.height)

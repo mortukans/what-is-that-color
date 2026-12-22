@@ -35,6 +35,7 @@ final class ScanSession {
     private var analysing = false
     private var awaitingFirstFrame = false
     private var cameraWatch: Task<Void, Never>?
+    private var idleStop: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
     /// The capture pour in progress, if any. Kept here (not in the view) so it survives view rebuilds.
     var reveal: CaptureReveal?
@@ -66,6 +67,7 @@ final class ScanSession {
         camera?.onInterrupted = { [weak self] on in Task { @MainActor in
             guard let self else { return }
             RevealLog.add(on ? "camera interrupted" : "camera interruption ended")
+            if on, !self.isLive { return }          // a frozen frame or photo doesn't need the camera
             if on { self.cameraState = .interrupted } else if self.cameraState == .interrupted { self.cameraState = .ok }
         } }
     }
@@ -82,6 +84,7 @@ final class ScanSession {
 
     func startCamera() {
         guard cameraState == .ok else { return }
+        idleStop?.cancel()
         source = .camera; isFrozen = false; crop = nil; result = nil; reading = nil
         if let camera {
             image = nil; pixels = nil
@@ -94,7 +97,23 @@ final class ScanSession {
             refresh()
         }
     }
-    func stopCamera() { camera?.stop(); torchOn = false; cameraWatch?.cancel() }
+    func stopCamera() { idleStop?.cancel(); camera?.stop(); torchOn = false; cameraWatch?.cancel() }
+
+    /// Shutter: stopping the session here made every Retake wait about half a second for a restart, and could block
+    /// the main thread while the preview was being removed. Keep it running, unread, and stop only if the frozen
+    /// frame stays up for a while (which also turns the iOS camera indicator off).
+    private func pauseCamera() {
+        cameraWatch?.cancel()
+        if torchOn { torchOn = false; camera?.setTorch(false) }
+        camera?.pause()
+        idleStop?.cancel()
+        idleStop = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled, let self, !self.isLive else { return }
+            RevealLog.add("camera off (frame still frozen)")
+            self.camera?.stop()
+        }
+    }
 
     /// Retake must always bring the live picture back: if no frame arrives soon after a start, restart the
     /// session (up to twice). Every step goes to the TestFlight log.
@@ -159,7 +178,7 @@ final class ScanSession {
         guard image != nil else { return }
         lensOrigin = screenPoint; isFrozen = true
         RevealLog.add("freeze")
-        camera?.stop(); torchOn = false
+        pauseCamera()
         analyse()
     }
     func retake() { RevealLog.add("retake"); CaptureOverlay.shared.cancel("retake"); isFrozen = false; isCropping = false; crop = nil; inspected = nil; zoom = 1; startCamera() }
@@ -182,7 +201,7 @@ final class ScanSession {
 
     func open(image img: UIImage) {
         guard let px = PixelBuffer(img) else { loadError = true; return }
-        camera?.stop(); torchOn = false
+        stopCamera()
         loadError = false
         source = .photo; image = img; pixels = px; isFrozen = true; crop = nil; zoom = 1; mode = .scene; target = nil; reading = nil; inspected = nil
         analyse()

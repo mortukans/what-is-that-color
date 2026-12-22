@@ -44,6 +44,41 @@ struct CaptureReveal: Identifiable, Equatable {
     static func add(_ s: String) { lines.append("\(fmt.string(from: Date()))  \(s)"); if lines.count > 60 { lines.removeFirst(lines.count - 60) } }
 }
 
+/// TestFlight only: notes in the log whenever the main thread was blocked, so a "freeze" on a phone can be measured.
+final class HangWatch: @unchecked Sendable {
+    static let shared = HangWatch()
+    private let queue = DispatchQueue(label: "hang-watch", qos: .userInteractive)
+    private var timer: DispatchSourceTimer?
+    private var waiting = false, suspended = false
+    private var lastTick: CFTimeInterval = 0
+
+    func start() {
+        queue.async { [self] in
+            guard timer == nil else { return }
+            let t = DispatchSource.makeTimerSource(queue: queue)
+            t.schedule(deadline: .now(), repeating: 0.1)
+            t.setEventHandler { [weak self] in self?.tick() }
+            timer = t
+            t.resume()
+        }
+    }
+    private func tick() {
+        let now = CACurrentMediaTime()
+        if lastTick > 0, now - lastTick > 1 { suspended = true }     // the whole app was paused by iOS, not a hang
+        lastTick = now
+        guard !waiting else { return }
+        waiting = true; suspended = false
+        DispatchQueue.main.async { [self] in
+            let took = CACurrentMediaTime() - now
+            queue.async { [self] in
+                waiting = false
+                guard took > 0.25, !suspended else { return }
+                DispatchQueue.main.async { MainActor.assumeIsolated { RevealLog.add(String(format: "app blocked for %.2f s", took)) } }
+            }
+        }
+    }
+}
+
 /// The capture pour's leading edge: a soft wave that comes down evenly across the whole top of the screen
 /// (not out of the Dynamic Island). `t` is already eased by `CaptureReveal.frame(at:)`.
 enum CapturePour {
