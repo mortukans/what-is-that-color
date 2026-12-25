@@ -40,7 +40,7 @@ enum ColorMath {
             if mx == r { h = (g - b) / d + (g < b ? 6 : 0) } else if mx == g { h = (b - r) / d + 2 } else { h = (r - g) / d + 4 }
             h *= 60
         }
-        return (Int(h.rounded()), Int((s * 100).rounded()), Int((l * 100).rounded()))
+        return (Int(h.rounded()) % 360, Int((s * 100).rounded()), Int((l * 100).rounded()))   // 359.6° is 0°, not 360°
     }
     static func hex(h: Double, s: Double, l: Double) -> String {
         let s = s / 100, l = l / 100
@@ -145,9 +145,13 @@ enum ColorMath {
     // MARK: Generated values (never shown as measured)
     static func variations(_ hex: String) -> [String] {
         guard let c = rgb(hex: hex) else { return [] }; let p = lab(c)
-        return [-24.0, -12, 12, 24, 36].map { d in
+        var seen: Set<String> = [Self.hex(c)]
+        return [-24.0, -12, 12, 24, 36].compactMap { d in
             let k = d > 0 ? 1 - d / 120 : 1
-            return Self.hex(rgb(Lab(L: min(98, max(2, p.L + d)), a: p.a * k, b: p.b * k)))
+            let L = min(98, max(2, p.L + d))
+            guard d > 0 ? L > p.L : L < p.L else { return nil }       // near white there is nothing lighter, near black nothing darker
+            let v = Self.hex(rgb(Lab(L: L, a: p.a * k, b: p.b * k)))
+            return seen.insert(v).inserted ? v : nil                  // and never the same swatch twice
         }
     }
     static func rotate(_ hex: String, _ deg: Double, ds: Double = 0, dl: Double = 0) -> String {
