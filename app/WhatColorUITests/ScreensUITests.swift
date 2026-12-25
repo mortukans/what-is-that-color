@@ -182,6 +182,45 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Freeze frame"].waitForExistence(timeout: 5))
     }
 
+    /// Retake at every stage of the pour, also while it lifts away: one tap is enough, and so is the next one.
+    func test21_RetakeAtAnyMomentOfThePour() {
+        let app = launch(["-captureEffect"])
+        let shutter = app.buttons["Freeze frame"]
+        XCTAssertTrue(shutter.waitForExistence(timeout: 15)); settle()
+        for delay in [0, 0.4, 0.8, 1.1, 1.4, 1.7, 2.0] {
+            shutter.tap()
+            Thread.sleep(forTimeInterval: delay)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.11, dy: 0.105)).tap()
+            XCTAssertTrue(shutter.waitForExistence(timeout: 3), "Retake after \(delay) s")
+        }
+        app.tabBars.buttons["Favorites"].tap()                 // the very first tap after Retake
+        XCTAssertTrue(app.navigationBars["Favorites"].waitForExistence(timeout: 3))
+    }
+
+    /// A photo that arrives after the person moved on must not cover the other tab with the pour.
+    func test22_LatePhotoDoesNotPourOverAnotherTab() {
+        let app = launch(["-openPhoto", "red", "-photoDelay", "8", "-captureEffect"])
+        XCTAssertTrue(app.buttons["Freeze frame"].waitForExistence(timeout: 15))
+        app.tabBars.buttons["Favorites"].tap()
+        XCTAssertTrue(app.navigationBars["Favorites"].waitForExistence(timeout: 5))
+        let pour = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Main color in photo'")).firstMatch
+        XCTAssertFalse(pour.waitForExistence(timeout: 11))
+        Shot.save(app, "27_late_photo_other_tab")
+        app.tabBars.buttons["Scan"].tap()
+        XCTAssertTrue(app.buttons["Back to camera"].waitForExistence(timeout: 5), "the photo is there on return")
+    }
+
+    /// Touching the text of an error screen is not a color reading.
+    func test23_TouchingTheErrorScreenReadsNothing() {
+        let app = launch(["-openPhoto", "broken"])
+        let text = app.staticTexts["Couldn’t open this photo"]
+        XCTAssertTrue(text.waitForExistence(timeout: 15)); settle()
+        text.tap(); settle()
+        Shot.save(app, "28_error_touched")
+        app.buttons["Back to camera"].tap(); settle()
+        XCTAssertTrue(app.buttons["Scene"].isSelected)
+    }
+
     func test10_LargestText() {
         let app = launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "-tab", "favorites"])
         XCTAssertTrue(app.navigationBars["Favorites"].waitForExistence(timeout: 15))

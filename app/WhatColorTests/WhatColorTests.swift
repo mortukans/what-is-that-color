@@ -149,6 +149,31 @@ final class StoreTests: XCTestCase {
         s.palettes[0].roles = [1, 0, 0]
         XCTAssertEqual(reopened(url).palettes.first { $0.id == p.id }?.roles, [1, 0, 0])
     }
+    /// A file exactly as 1.0.1 writes it (and one from before the capture animation setting existed).
+    func testDataSavedByTheLiveVersionIsKept() throws {
+        for extra in [",\"captureEffect\":false", ""] {
+            let url = tempURL(); defer { try? FileManager.default.removeItem(at: url) }
+            try Data("""
+            {"favorites":[{"tone":{"hex":"#C54B36","name":"Tomato Red"},"nickname":"Kitchen wall","source":"camera","savedAt":788000000.25},
+                          {"tone":{"hex":"#A9C6D3","name":"Morning Mist"},"nickname":"","source":"manual","savedAt":787000000}],
+             "palettes":[{"id":"0B8E2C1A-7B1C-4B7B-9E35-0C1D2E3F4A5B","name":"Riga","note":"n","tones":[{"hex":"#C54B36","name":"Tomato Red"},{"hex":"#A9C6D3","name":"Morning Mist"}],"roles":[3,0,1],"createdAt":787500000}],
+             "recents":[{"id":"1B8E2C1A-7B1C-4B7B-9E35-0C1D2E3F4A5B","tones":[{"hex":"#C54B36","name":"Tomato Red"}],"shares":[100],"other":0,"source":"photo","at":787600000}],
+             "settings":{"defaultMode":"Spot","sampleSize":"Wide","codeFormat":"RGB","appearance":"Dark","haptics":false,"keepRecents":true\(extra)},"welcome":true}
+            """.utf8).write(to: url)
+            func check(_ s: AppStore, _ nickname: String) {
+                XCTAssertEqual(s.favorites.map(\.nickname), [nickname, ""]); XCTAssertEqual(s.favorites.first?.savedAt.timeIntervalSinceReferenceDate, 788000000.25)
+                XCTAssertEqual(s.palettes.first?.name, "Riga"); XCTAssertEqual(s.palettes.first?.roles, [3, 0, 1])
+                XCTAssertTrue(s.palettes[0].usableRoles.allSatisfy([0, 1].contains))
+                XCTAssertEqual(s.recents.count, 1); XCTAssertTrue(s.hasCompletedWelcome)
+                XCTAssertEqual(s.settings.defaultMode, .spot); XCTAssertEqual(s.settings.sampleSize, .wide); XCTAssertEqual(s.settings.appearance, .dark)
+                XCTAssertFalse(s.settings.haptics); XCTAssertEqual(s.settings.captureEffect, extra.isEmpty)
+            }
+            let s = AppStore(url: url)
+            check(s, "Kitchen wall")
+            s.favorites[0].nickname = "Hall"
+            check(reopened(url), "Hall")
+        }
+    }
     func testPreviewDataIsNeverSaved() {
         let url = tempURL()
         let s = AppStore(preview: true, url: url)
@@ -232,6 +257,168 @@ final class ScanSessionTests: XCTestCase {
             XCTAssertEqual(o.0.b, new.centres[i].b, accuracy: 1e-6); XCTAssertEqual(o.1, new.counts[i])
         }
         XCTAssertLessThan(t2.timeIntervalSince(t1), t1.timeIntervalSince(t0))
+    }
+    /// Whole results, old clustering against new, on very different pictures, at the shutter's and the live picture's detail.
+    func testSameColorsAsVersion101OnVariedPictures() throws {
+        var pictures: [(String, Int, Int, (Int, Int) -> (Double, Double, Double, Double))] = []
+        var seed: UInt64 = 42
+        func rnd() -> Double { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Double(seed >> 33) / Double(1 << 31) }
+        func color() -> (Double, Double, Double) { (rnd() * 255, rnd() * 255, rnd() * 255) }
+        let sizes = [(1, 1), (2, 1), (3, 3), (40, 7), (97, 61), (240, 180), (180, 390)]
+        for n in 0..<8 {                                     // flat areas, 1…8 colours, uneven widths
+            let c = (0...n).map { _ in color() }, cut = (0...n).map { _ in rnd() }.sorted()
+            pictures.append(("blocks \(n + 1)", 240, 180, { x, _ in let k = cut.firstIndex { Double(x) / 240 < $0 } ?? n; return (c[k].0, c[k].1, c[k].2, 1) }))
+        }
+        for n in 0..<8 {                                     // smooth blends
+            let a = color(), b = color(), c = color(), (w, h) = sizes[n % sizes.count]
+            pictures.append(("blend \(n)", w, h, { x, y in
+                let u = Double(x) / Double(max(1, w - 1)), v = Double(y) / Double(max(1, h - 1))
+                return (a.0 * (1 - u) + b.0 * u * (1 - v) + c.0 * u * v, a.1 * (1 - u) + b.1 * u * (1 - v) + c.1 * u * v, a.2 * (1 - u) + b.2 * u * (1 - v) + c.2 * u * v, 1)
+            }))
+        }
+        for n in 0..<8 {                                     // camera-like: a few surfaces, light falling off, grain
+            let c = (0..<5).map { _ in color() }, grain = Double(n) * 5, noise = (0..<(180 * 390)).map { _ in rnd() - 0.5 }
+            pictures.append(("grain \(n)", 180, 390, { x, y in
+                let k = (x / (31 + n * 9) + y / (57 + n * 5)) % 5, light = 0.35 + 0.65 * (1 - hypot(Double(x - 90), Double(y - 150)) / 300), g = noise[y * 180 + x] * grain
+                return (c[k].0 * light + g, c[k].1 * light + g, c[k].2 * light + g, 1)
+            }))
+        }
+        for n in 0..<4 {                                     // pure noise, colour and grey
+            let v = (0..<(97 * 61 * 3)).map { _ in rnd() * 255 }
+            pictures.append(("noise \(n)", 97, 61, { x, y in let o = (y * 97 + x) * 3; return n % 2 == 0 ? (v[o], v[o + 1], v[o + 2], 1) : (v[o], v[o], v[o], 1) }))
+        }
+        for n in 0..<4 {                                     // near white, near black, two almost equal tones, a small accent
+            pictures.append(("subtle \(n)", 240, 180, { x, y in
+                let d = Double((x * 7 + y * 13) % 5)
+                return n == 0 ? (255 - d, 254 - d / 2, 250, 1) : n == 1 ? (d, d / 2, 3, 1) : n == 2 ? (120 + (x < 120 ? 0 : 3), 130, 140, 1) : (x < 6 && y < 60 ? (230, 20, 30, 1) : (236, 232, 220, 1))
+            }))
+        }
+        for n in 0..<3 {                                     // see-through parts
+            let c = color(); pictures.append(("cutout \(n)", 97, 61, { x, y in hypot(Double(x - 48), Double(y - 30)) < Double(12 + n * 9) ? (c.0, c.1, c.2, 1) : (0, 0, 0, n == 2 ? 0.6 : 0) }))
+        }
+        var checked = 0
+        for (name, w, h, f) in pictures {
+            var bytes = [UInt8](repeating: 0, count: w * h * 4)
+            for y in 0..<h { for x in 0..<w {
+                let c = f(x, y), o = (y * w + x) * 4
+                func u(_ v: Double) -> UInt8 { UInt8(min(255, max(0, v)) * c.3) }
+                bytes[o] = u(c.0); bytes[o + 1] = u(c.1); bytes[o + 2] = u(c.2); bytes[o + 3] = UInt8(c.3 * 255)
+            } }
+            let cg = try XCTUnwrap(CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                           bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: CGDataProvider(data: Data(bytes) as CFData)!,
+                                           decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+            let px = try XCTUnwrap(PixelBuffer(UIImage(cgImage: cg)))
+            for region in [nil, CGRect(x: w / 4, y: h / 3, width: max(1, w / 2), height: max(1, h / 3))] { for points in [2500.0, 9000] {
+                let old = Analyzer.analyse(px, region: region, maxPoints: points) { pts in let r = Self.referenceKMeans(pts); return (r.map(\.0), r.map(\.1)) }
+                XCTAssertEqual(Analyzer.analyse(px, region: region, maxPoints: points), old, "\(name) \(points) \(String(describing: region))")
+                checked += 1
+            } }
+        }
+        print("TIMING compared \(checked) results on \(pictures.count) pictures")
+    }
+    /// Two exactly equal halves: which colour leads must not depend on the launch.
+    func testEqualHalvesAlwaysNameTheSameLead() throws {
+        for i in 0..<12 {
+            let a = UIColor(hue: Double(i) / 24, saturation: 0.8, brightness: 0.8, alpha: 1), b = UIColor(hue: Double(i) / 24 + 0.5, saturation: 0.7, brightness: 0.5, alpha: 1)
+            let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.preferredRange = .standard
+            let img = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 80), format: f).image { c in
+                a.setFill(); c.fill(CGRect(x: 0, y: 0, width: 60, height: 80)); b.setFill(); c.fill(CGRect(x: 60, y: 0, width: 60, height: 80))
+            }
+            let t = Analyzer.analyse(try XCTUnwrap(PixelBuffer(img))).tones.map(\.tone.hex)
+            XCTAssertEqual(t, t.sorted())
+        }
+    }
+
+    func testCropForgetsTheMarkedBand() {
+        let s = live()
+        s.freeze(from: nil); s.inspected = 2; s.beginCrop(); s.applyCrop()
+        XCTAssertNil(s.inspected)
+    }
+
+    // MARK: A photo that is still being prepared
+
+    private func photo(_ c: UIColor) -> PreparedPhoto {
+        let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.preferredRange = .standard
+        return PreparedPhoto(image: UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40), format: f).image { c.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 40, height: 40)) })!
+    }
+    private func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+
+    func testNewerPhotoWinsOverASlowEarlierOne() async {
+        let s = live(), red = photo(.red), blue = photo(.blue)
+        s.open { await Task.detached { try? await Task.sleep(for: .seconds(0.6)) }.value; return red }      // can't be interrupted, like decoding
+        s.open { try? await Task.sleep(for: .seconds(0.1)); return blue }
+        await wait(1)
+        XCTAssertEqual(s.result?.lead?.tone.hex, "#0000FF"); XCTAssertEqual(s.photosOpened, 1); XCTAssertFalse(s.isLoading)
+    }
+    func testGoingBackToTheCameraDropsAPhotoStillLoading() async {
+        let s = live(), red = photo(.red)
+        s.show(photo(.blue))
+        s.open { try? await Task.sleep(for: .seconds(0.3)); return red }                                     // Replace
+        s.retake()                                                                                          // Camera
+        XCTAssertFalse(s.isLoading)
+        await wait(0.6)
+        XCTAssertEqual(s.source, .camera); XCTAssertTrue(s.isLive)
+    }
+    func testAPictureJustTakenIsNotReplacedByAPhotoStillLoading() async {
+        let s = live(), red = photo(.red)
+        s.open { try? await Task.sleep(for: .seconds(0.3)); return red }
+        s.freeze(from: nil)
+        await wait(0.6)
+        XCTAssertEqual(s.source, .camera); XCTAssertTrue(s.isFrozen)
+    }
+    func testCancelAfterABrokenPhotoKeepsTheWayOut() async {
+        let s = live()
+        s.show(nil)
+        s.open { try? await Task.sleep(for: .seconds(5)); return nil }                                       // Choose Another
+        s.cancelLoading()
+        XCTAssertTrue(s.loadError, "otherwise the screen is black, without a Camera button or tab bar")
+    }
+
+    // MARK: A camera that never sends a picture (a session without a device)
+
+    private func deadCamera() -> (ScanSession, LiveCamera) {
+        let c = LiveCamera(), s = ScanSession(camera: c)
+        s.authorization = { .ok }; s.watchStep = .seconds(0.3); s.isOnScreen = true; s.resumeCamera()
+        return (s, c)
+    }
+    private var frame: CGImage { photo(.green).image.cgImage! }
+
+    func testNoPictureOffersTryAgainAndRecovers() async {
+        let (s, c) = deadCamera()
+        await wait(0.5); XCTAssertEqual(s.cameraState, .ok, "still trying")
+        await wait(1); XCTAssertEqual(s.cameraState, .interrupted)
+        s.resumeCamera()                                                                                    // Try again
+        XCTAssertEqual(s.cameraState, .ok); XCTAssertTrue(s.wantsCamera)
+        c.onFrame?(frame)
+        await wait(1.3)
+        XCTAssertEqual(s.cameraState, .ok); XCTAssertNotNil(s.image); XCTAssertEqual(s.result?.lead?.tone.hex, "#00FF00")
+        s.stopCamera()
+    }
+    func testALatePictureComesBackByItself() async {
+        let (s, c) = deadCamera()
+        await wait(1.5); XCTAssertEqual(s.cameraState, .interrupted)
+        c.onFrame?(frame); await wait(0.4)
+        XCTAssertEqual(s.cameraState, .ok); XCTAssertNotNil(s.image)
+        s.stopCamera()
+    }
+    func testLeavingTheScannerStopsTheWatchdog() async {
+        let (s, _) = deadCamera()
+        s.isOnScreen = false; s.stopCamera()
+        await wait(1.5); XCTAssertEqual(s.cameraState, .ok); XCTAssertFalse(s.wantsCamera)
+    }
+    func testACameraThatKeepsFailingAlsoOffersTryAgain() async {
+        let (s, c) = deadCamera()
+        for _ in 0..<12 { c.onRuntimeError?("test"); await wait(0.15) }
+        XCTAssertEqual(s.cameraState, .interrupted, "each error restarted the wait, so the screen stayed black for good")
+        s.stopCamera()
+    }
+
+    /// The front camera's picture is shown mirrored, so "right" on screen is left in the picture.
+    func testArrowsFollowTheScreenOnTheFrontCamera() {
+        let s = live()
+        s.freeze(from: nil); s.retarget(CGPoint(x: 600, y: 600)); s.nudge(dx: 1, dy: 0); XCTAssertEqual(s.target?.x, 601)
+        s.retake(); s.flip()
+        s.freeze(from: nil); s.retarget(CGPoint(x: 600, y: 600)); s.nudge(dx: 1, dy: 0); XCTAssertEqual(s.target?.x, 599)
     }
     /// The clustering as shipped in 1.0.1, to prove the faster one gives the same colours.
     private static func referenceKMeans(_ pts: [Lab]) -> [(Lab, Double)] {
