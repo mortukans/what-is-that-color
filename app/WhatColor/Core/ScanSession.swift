@@ -34,6 +34,15 @@ final class ScanSession {
     var photosOpened = 0            // bumps each time a photo is opened, so the scanner can play the capture reveal
     private var analysing = false
     private var awaitingFirstFrame = false
+    /// The live picture should be running right now. False while frozen, on another tab, or in the background, so
+    /// late camera notifications can't switch the camera back on or show "Camera paused" for nothing.
+    private(set) var wantsCamera = false
+    /// The scanner is the visible screen (not another tab, not under a pushed page).
+    var isOnScreen = false
+    private var stalled = false      // the watchdog gave up; a late frame puts the live picture back
+    /// Replaced in tests.
+    @ObservationIgnored var authorization: () -> CameraState = ScanSession.currentAuthorization
+    var backdrop: UIImage?           // small, already blurred copy of the frozen picture, for the space around it
     private var cameraWatch: Task<Void, Never>?
     private var idleStop: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
@@ -62,14 +71,29 @@ final class ScanSession {
         camera?.onRuntimeError = { [weak self] why in Task { @MainActor in
             guard let self else { return }
             RevealLog.add("camera error \(why)")
-            if self.isLive, self.cameraState == .ok { self.camera?.restart(front: self.facing == .front); self.watchCamera() }
+            if self.wantsCamera, self.isLive, self.cameraState == .ok { self.camera?.restart(front: self.facing == .front); self.watchCamera() }
         } }
-        camera?.onInterrupted = { [weak self] on in Task { @MainActor in
-            guard let self else { return }
-            RevealLog.add(on ? "camera interrupted" : "camera interruption ended")
-            if on, !self.isLive { return }          // a frozen frame or photo doesn't need the camera
-            if on { self.cameraState = .interrupted } else if self.cameraState == .interrupted { self.cameraState = .ok }
-        } }
+        camera?.onInterrupted = { [weak self] on in Task { @MainActor in self?.cameraInterrupted(on) } }
+    }
+
+    /// Another app or a call took the camera (true) or gave it back (false).
+    func cameraInterrupted(_ on: Bool) {
+        RevealLog.add(on ? "camera interrupted" : "camera interruption ended")
+        if on {
+            guard wantsCamera, isLive else { return }   // a frozen frame, a photo or another tab doesn't need the camera
+            cameraWatch?.cancel(); torchOn = false; cameraState = .interrupted
+        } else if cameraState == .interrupted {
+            cameraState = .ok
+            if wantsCamera, isLive { startCamera() }
+        }
+    }
+
+    /// The scanner came (back) on screen, or the app came back to the front: read the permission again (it may have
+    /// changed in Settings) and start the live picture. Also clears an interruption left over from the background.
+    func resumeCamera() {
+        guard isOnScreen, isLive else { return }
+        cameraState = authorization()
+        startCamera()
     }
 
     // MARK: Camera
@@ -85,6 +109,7 @@ final class ScanSession {
     func startCamera() {
         guard cameraState == .ok else { return }
         idleStop?.cancel()
+        wantsCamera = true; stalled = false
         source = .camera; isFrozen = false; crop = nil; result = nil; reading = nil
         if let camera {
             image = nil; pixels = nil
@@ -94,16 +119,18 @@ final class ScanSession {
         } else {
             // Simulator / UI tests: the bundled café photo stands in for the live feed.
             image = WelcomeArt.cafe; pixels = image.flatMap(PixelBuffer.init)
+            if mode == .spot, target == nil, let px = pixels { target = CGPoint(x: px.width / 2, y: px.height / 2) }
             refresh()
         }
     }
-    func stopCamera() { idleStop?.cancel(); camera?.stop(); torchOn = false; cameraWatch?.cancel() }
+    func stopCamera() { wantsCamera = false; idleStop?.cancel(); camera?.stop(); torchOn = false; cameraWatch?.cancel() }
 
     /// Shutter: stopping the session here made every Retake wait about half a second for a restart, and could block
     /// the main thread while the preview was being removed. Keep it running, unread, and stop only if the frozen
     /// frame stays up for a while (which also turns the iOS camera indicator off).
     private func pauseCamera() {
         cameraWatch?.cancel()
+        wantsCamera = false
         if torchOn { torchOn = false; camera?.setTorch(false) }
         camera?.pause()
         idleStop?.cancel()
@@ -128,6 +155,11 @@ final class ScanSession {
                 self.analysing = false
                 self.camera?.restart(front: self.facing == .front)
             }
+            // Still nothing: say so and offer "Try again" instead of a black screen.
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, let self, self.isLive, self.cameraState == .ok, self.awaitingFirstFrame else { return }
+            RevealLog.add("camera: gave up waiting for frames")
+            self.stalled = true; self.cameraState = .interrupted
         }
     }
     func flip() {
@@ -142,6 +174,7 @@ final class ScanSession {
     /// A live frame: keep it as the current image and read it, one analysis at a time.
     private func ingest(_ cg: CGImage) {
         guard isLive else { return }
+        if stalled { stalled = false; cameraState = .ok }
         if awaitingFirstFrame { awaitingFirstFrame = false; cameraWatch?.cancel(); RevealLog.add("camera: first frame") }
         guard !analysing else { return }
         analysing = true
@@ -177,11 +210,21 @@ final class ScanSession {
     func freeze(from screenPoint: CGPoint?) {
         guard image != nil else { return }
         lensOrigin = screenPoint; isFrozen = true
+        backdrop = pixels.flatMap(Backdrop.make)
         RevealLog.add("freeze")
         pauseCamera()
         analyse()
     }
-    func retake() { RevealLog.add("retake"); CaptureOverlay.shared.cancel("retake"); isFrozen = false; isCropping = false; crop = nil; inspected = nil; zoom = 1; startCamera() }
+    /// Back to the live camera, from a frozen frame, an imported photo or a photo that didn't open. Without camera
+    /// permission this lands on the screen that explains it, instead of staying stuck on the photo.
+    func retake() {
+        RevealLog.add("retake"); CaptureOverlay.shared.cancel("retake")
+        if source == .photo { source = .camera; image = nil; pixels = nil; result = nil; reading = nil; target = nil }
+        loadError = false; backdrop = nil
+        isFrozen = false; isCropping = false; crop = nil; inspected = nil; zoom = 1
+        cameraState = authorization()
+        startCamera()
+    }
 
     // MARK: Photos
 
@@ -191,20 +234,23 @@ final class ScanSession {
         loadTask = Task {
             let data = try? await item.loadTransferable(type: Data.self)
             guard !Task.isCancelled else { return }
-            let img = data.flatMap(UIImage.init(data:)).flatMap { PhotoNormalizer.normalize($0) }
+            // Decoding and reading a big photo takes a while: never on the main thread.
+            let photo = await Task.detached(priority: .userInitiated) { data.flatMap(PreparedPhoto.init(data:)) }.value
+            guard !Task.isCancelled else { return }
             isLoading = false
-            guard let img else { loadError = true; source = .photo; isFrozen = true; image = nil; pixels = nil; result = nil; return }
-            open(image: img)
+            show(photo)
         }
     }
     func cancelLoading() { loadTask?.cancel(); loadTask = nil; isLoading = false }
 
-    func open(image img: UIImage) {
-        guard let px = PixelBuffer(img) else { loadError = true; return }
+    /// Shows a photo that is ready, or the "Couldn't open" screen for nil.
+    func show(_ photo: PreparedPhoto?) {
         stopCamera()
-        loadError = false
-        source = .photo; image = img; pixels = px; isFrozen = true; crop = nil; zoom = 1; mode = .scene; target = nil; reading = nil; inspected = nil
-        analyse()
+        isCropping = false; crop = nil; cropDraft = nil; zoom = 1; target = nil; reading = nil; inspected = nil
+        source = .photo; isFrozen = true; loadError = photo == nil
+        image = photo?.image; pixels = photo?.pixels; result = photo?.result; backdrop = photo?.backdrop
+        guard photo != nil else { return }
+        mode = .scene
         photosOpened += 1
     }
 
@@ -233,8 +279,21 @@ final class ScanSession {
     }
 
     // MARK: Crop
-    func beginCrop() { isCropping = true; cropDraft = crop ?? image.map { CGRect(x: $0.size.width * 0.1, y: $0.size.height * 0.3, width: $0.size.width * 0.8, height: $0.size.height * 0.4) } }
+    func beginCrop() { guard image != nil else { return }; zoom = 1; isCropping = true; cropDraft = crop ?? image.map { CGRect(x: $0.size.width * 0.1, y: $0.size.height * 0.3, width: $0.size.width * 0.8, height: $0.size.height * 0.4) } }
     func applyCrop() { crop = cropDraft; isCropping = false; analyse() }
     func cancelCrop() { cropDraft = nil; isCropping = false }
     func resetCrop() { crop = nil; analyse() }
+}
+
+/// An imported photo with everything the scanner needs already worked out, so it can be made off the main thread.
+struct PreparedPhoto: @unchecked Sendable {
+    let image: UIImage, pixels: PixelBuffer, result: SceneResult, backdrop: UIImage?
+    init?(data: Data) {
+        guard let raw = UIImage(data: data), let img = PhotoNormalizer.normalize(raw) else { return nil }
+        self.init(image: img)
+    }
+    init?(image: UIImage) {
+        guard let px = PixelBuffer(image) else { return nil }
+        self.image = image; pixels = px; result = Analyzer.analyse(px); backdrop = Backdrop.make(px)
+    }
 }

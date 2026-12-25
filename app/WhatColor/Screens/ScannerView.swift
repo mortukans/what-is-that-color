@@ -12,6 +12,13 @@ struct ScannerView: View {
     @State private var pickedItem: PhotosPickerItem?
     @Environment(\.scenePhase) private var scenePhase
     @State private var loupeAt: CGPoint?
+    /// While a finger is on a frozen picture the picture stays put; it used to re-centre under the finger, so the
+    /// smallest wobble read a different spot than the one touched.
+    @State private var heldRect: CGRect?
+    @State private var beforeTouch: (mode: ScanMode, target: CGPoint?)?
+    @State private var pinchBase: CGFloat?
+    @GestureState private var touching = false
+    @GestureState private var pinching = false
     @State private var lens: LensMorph?
     @State private var showTip = true
     @State private var sheetHeight: CGFloat = 330
@@ -40,7 +47,7 @@ struct ScannerView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(.systemBackground).ignoresSafeArea())
                 case (.camera, .restricted): AccessNotice(kind: .restricted, choosePhoto: { showPicker = true })
                         .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(.systemBackground).ignoresSafeArea())
-                case (.camera, .interrupted): AccessNotice(kind: .interrupted, choosePhoto: { showPicker = true }, retry: { scan.cameraState = .ok; scan.startCamera() })
+                case (.camera, .interrupted): AccessNotice(kind: .interrupted, choosePhoto: { showPicker = true }, retry: { scan.resumeCamera() })
                         .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(.systemBackground).ignoresSafeArea())
                 default: photoLayer(in: area)
                 }
@@ -58,16 +65,17 @@ struct ScannerView: View {
         }
         .onChange(of: scan.isFrozen) { _, frozen in if !frozen { scan.endReveal("retake") } }
         .onAppear {
-            scan.size = store.settings.sampleSize
+            scan.isOnScreen = true
             if scan.isLive {
+                scan.size = store.settings.sampleSize
                 if scan.mode != store.settings.defaultMode { scan.setMode(store.settings.defaultMode) }
-                if scan.cameraState == .ok { scan.startCamera() }
+                scan.resumeCamera()
             }
         }
-        .onDisappear { scan.stopCamera() }
+        .onDisappear { scan.isOnScreen = false; scan.stopCamera() }
         .onChange(of: scenePhase) { _, p in
             // Always release the camera when leaving the app, also while a frame is frozen.
-            if p != .active { scan.stopCamera() } else if scan.isLive, scan.cameraState == .ok { scan.startCamera() }
+            if p != .active { scan.stopCamera() } else { scan.resumeCamera() }
         }
     }
 
@@ -97,6 +105,7 @@ struct ScannerView: View {
             let w = iw * s, h = ih * s
             return (CGRect(x: (area.width - w) / 2, y: (area.height - h) / 2, width: w, height: h), mirror)
         }
+        if let heldRect, scan.isFrozen, !scan.isCropping { return (heldRect, mirror) }
         // Frozen or imported: fill the free region above the sheet (no black bars), centred on the image; while cropping,
         // fit instead so the whole image can be cropped. Zoom keeps the Spot target centred.
         let r = reviewRegion(area)
@@ -136,11 +145,11 @@ struct ScannerView: View {
             if scan.isLive, scan.camera != nil {
                 EmptyView()
             } else if let img = scan.image {
-                if scan.isFrozen, !scan.isCropping {
+                if scan.isFrozen, !scan.isCropping, let soft = scan.backdrop {
                     // A Spot near the photo's edge (or a wide photo) leaves room above it: a soft copy of the photo fills it.
-                    Image(uiImage: img).resizable().scaledToFill()
+                    Image(uiImage: soft).resizable().interpolation(.high).scaledToFill()
                         .frame(width: area.width + 80, height: area.height + 160).clipped()
-                        .blur(radius: 36, opaque: true).overlay(Color.black.opacity(0.25))
+                        .scaleEffect(x: g.mirror ? -1 : 1, y: 1).overlay(Color.black.opacity(0.25))
                         .position(x: area.midX, y: area.midY)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
@@ -151,7 +160,7 @@ struct ScannerView: View {
                     .accessibilityLabel(scan.isFrozen ? "Frozen frame" : "Live camera")
             } else if scan.loadError {
                 EmptyState(symbol: "exclamationmark.triangle", title: "Couldn’t open this photo", message: "The file may be damaged or no longer available.",
-                           action: ("Choose Another", { showPicker = true }), secondary: ("Back to camera", { scan.loadError = false; scan.retake() }))
+                           action: ("Choose Another", { showPicker = true }), secondary: ("Back to camera", { scan.retake() }))
                     .frame(width: area.width, height: area.height).background(Color(.systemBackground))
             }
             if scan.mode == .spot, let t = scan.target {
@@ -160,20 +169,46 @@ struct ScannerView: View {
             if let p = loupeAt, let img = scan.image, let t = scan.target {
                 SampleLoupe(image: img, point: t, size: scan.size).position(x: p.x, y: p.y < 220 ? p.y + 130 : p.y - 150)
             }
-            if scan.isCropping { CropOverlay(scan: scan, imageRect: g.rect) }
+            if scan.isCropping { 
+                // The front camera's picture is shown mirrored: mirror the box with it, so it frames what is under it.
+                CropOverlay(scan: scan, imageRect: g.rect)
+                    .scaleEffect(x: g.mirror ? -1 : 1, y: 1, anchor: UnitPoint(x: g.rect.midX / max(1, area.width), y: 0.5))
+            }
         }
         .frame(width: area.width, height: area.height, alignment: .topLeading)
         // Live: end above the tab bar, so its glass always sits on black (the simulator's still photo used to run under it).
         .clipShape(Rectangle().inset(by: scan.isLive ? 0 : -400))
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 0)
+            .updating($touching) { _, on, _ in on = true }
             .onChanged { v in
-                guard !scan.isCropping, let p = toImage(v.location, area) else { return }
+                guard !scan.isCropping, pinchBase == nil, let p = toImage(v.location, area) else { return }
                 if scan.isFrozen, v.location.y > area.height - sheetHeight { return }
+                if beforeTouch == nil { beforeTouch = (scan.mode, scan.target) }
+                if scan.isFrozen, heldRect == nil { heldRect = g.rect }
                 scan.retarget(p); loupeAt = v.location; showTip = false
             }
-            .onEnded { _ in loupeAt = nil })
-        .simultaneousGesture(MagnifyGesture().onChanged { if scan.isFrozen { scan.zoom = min(4, max(1, $0.magnification)) } })
+            .onEnded { _ in endTouch() })
+        .simultaneousGesture(MagnifyGesture()
+            .updating($pinching) { _, on, _ in on = true }
+            .onChanged { v in
+                guard scan.isFrozen, !scan.isCropping else { return }
+                if pinchBase == nil {
+                    pinchBase = scan.zoom                      // each pinch carries on from the current zoom
+                    // The pinch's first finger was read as a tap: undo that, a pinch only zooms.
+                    if let b = beforeTouch { scan.target = b.target; if scan.mode != b.mode { scan.setMode(b.mode) } else if b.mode == .spot { scan.readSpot() } }
+                    loupeAt = nil; heldRect = nil
+                }
+                scan.zoom = min(4, max(1, (pinchBase ?? 1) * v.magnification))
+            }
+            .onEnded { _ in pinchBase = nil })
+        // Also when iOS cancels the gesture (a call, Control Center), which never reports an end.
+        .onChange(of: touching) { _, on in if !on { endTouch() } }
+        .onChange(of: pinching) { _, on in if !on { pinchBase = nil } }
+    }
+    private func endTouch() {
+        loupeAt = nil; beforeTouch = nil
+        if heldRect != nil { withAnimation(reduceMotion ? nil : Motion.openTone) { heldRect = nil } }
     }
 
     // MARK: Chrome
@@ -195,7 +230,7 @@ struct ScannerView: View {
                     .padding(3).cameraGlass(Capsule())
                     .sensoryFeedback(.selection, trigger: scan.mode)
                 }
-                if scan.isFrozen {
+                if scan.isFrozen, scan.image != nil {
                     HStack(spacing: 8) {
                         Text(scan.crop == nil ? "Full image" : "Selected area").font(.footnote.weight(.medium)).foregroundStyle(.white)
                             .fixedSize().padding(.horizontal, 10).frame(height: 30).cameraGlass(Capsule())
@@ -204,6 +239,12 @@ struct ScannerView: View {
                                 Label("Reset", systemImage: "arrow.counterclockwise").font(.footnote.weight(.semibold)).padding(.horizontal, 10).frame(height: 30)
                             }
                             .cameraGlass(Capsule())
+                        }
+                        if scan.source == .photo {      // the tab bar is hidden here, so this is the only way out of a photo
+                            Button { scan.retake() } label: {
+                                Label("Camera", systemImage: "camera").font(.footnote.weight(.semibold)).padding(.horizontal, 10).frame(height: 30)
+                            }
+                            .cameraGlass(Capsule()).accessibilityLabel("Back to camera")
                         }
                     }
                     .padding(.leading, 4)
@@ -215,9 +256,9 @@ struct ScannerView: View {
             }
             .foregroundStyle(.white)
             .environment(\.colorScheme, .dark)
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)      // camera chrome must not cover the photo
             .padding(.horizontal, 16).padding(.top, 8)
-            .overlay(alignment: .topTrailing) { if scan.isFrozen { zoomButtons.padding(.top, 8 + 44 + 12).padding(.trailing, 16) } }
+            .overlay(alignment: .topTrailing) { if scan.isFrozen, scan.image != nil { zoomButtons.padding(.top, 8 + 44 + 12).padding(.trailing, 16) } }
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)      // camera chrome must not cover the photo, nor its buttons each other
         }
     }
 
@@ -237,7 +278,9 @@ struct ScannerView: View {
         }
     }
     @ViewBuilder private var rightAction: some View {
-        if scan.isFrozen {
+        if scan.isFrozen, scan.image == nil {
+            Color.clear.frame(width: 44, height: 44)            // the photo didn't open: nothing to crop
+        } else if scan.isFrozen {
             Button { scan.beginCrop() } label: { Image(systemName: "crop").frame(width: 44, height: 44) }
                 .cameraGlass(Circle()).accessibilityLabel("Crop")
         } else {
@@ -326,6 +369,10 @@ struct SceneResultsSheet: View {
     @State private var expanded = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    /// Collapsed, the sheet is 330 pt but grows when its content needs more (two-line names, the dark-photo note, Spot
+    /// with scene colours), so the bottom buttons are never cut off on a phone with a Home button.
+    private var maxHeight: CGFloat? { typeSize.isAccessibilitySize || expanded ? (expanded ? 560 : 330) : nil }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Capsule().fill(.tertiary).frame(width: 36, height: 5).frame(maxWidth: .infinity).onTapGesture { withAnimation { expanded.toggle() } }
@@ -336,7 +383,7 @@ struct SceneResultsSheet: View {
             } else if scan.mode == .spot { SpotInspector(scan: scan, openTone: openTone) } else { content }
         }
         .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 12)
-        .frame(maxWidth: .infinity, maxHeight: expanded ? 560 : 330, alignment: .top)
+        .frame(maxWidth: .infinity, minHeight: 330, maxHeight: maxHeight, alignment: .top)
         .background {   // down to the screen edge, under the home indicator
             UnevenRoundedRectangle(topLeadingRadius: 34, topTrailingRadius: 34)
                 .fill(Color(.secondarySystemGroupedBackground)).ignoresSafeArea(edges: .bottom)
@@ -462,17 +509,22 @@ struct SpotInspector: View {
 struct CropOverlay: View {
     @Bindable var scan: ScanSession
     let imageRect: CGRect
+    @State private var move: (at: CGPoint, from: CGRect)?      // where this drag began and the box at that moment
     var body: some View {
         let s = imageRect.width / (scan.image?.size.width ?? 1)
         let r = scan.cropDraft ?? .zero
         let box = CGRect(x: imageRect.minX + r.minX * s, y: imageRect.minY + r.minY * s, width: r.width * s, height: r.height * s)
         ZStack {
             Path { p in p.addRect(imageRect); p.addRect(box) }.fill(.black.opacity(0.55), style: FillStyle(eoFill: true))
-            Rectangle().strokeBorder(.white, lineWidth: 2).frame(width: box.width, height: box.height).position(x: box.midX, y: box.midY)
+            Rectangle().strokeBorder(.white, lineWidth: 2).frame(width: box.width, height: box.height)
+                .contentShape(Rectangle())                       // the whole box moves, not only its thin outline
+                .position(x: box.midX, y: box.midY)
                 .gesture(DragGesture().onChanged { v in
                     guard var d = scan.cropDraft else { return }
-                    d.origin.x = min(max(0, r.minX + v.translation.width / s), (scan.image?.size.width ?? 0) - d.width)
-                    d.origin.y = min(max(0, r.minY + v.translation.height / s), (scan.image?.size.height ?? 0) - d.height)
+                    if move?.at != v.startLocation { move = (v.startLocation, d) }
+                    let from = move?.from ?? d
+                    d.origin.x = max(0, min(from.minX + v.translation.width / s, (scan.image?.size.width ?? 0) - d.width))
+                    d.origin.y = max(0, min(from.minY + v.translation.height / s, (scan.image?.size.height ?? 0) - d.height))
                     scan.cropDraft = d
                 })
                 .accessibilityLabel("Crop area").accessibilityHint("Drag to move. Use the corner handles to resize.")
@@ -483,9 +535,10 @@ struct CropOverlay: View {
                     .gesture(DragGesture().onChanged { v in
                         guard var d = scan.cropDraft else { return }
                         let p = CGPoint(x: (v.location.x - imageRect.minX) / s, y: (v.location.y - imageRect.minY) / s)
-                        let minSide: CGFloat = 80
-                        if i % 2 == 0 { let nx = min(p.x, d.maxX - minSide); d.size.width = d.maxX - max(0, nx); d.origin.x = max(0, nx) } else { d.size.width = max(minSide, p.x - d.minX) }
-                        if i < 2 { let ny = min(p.y, d.maxY - minSide); d.size.height = d.maxY - max(0, ny); d.origin.y = max(0, ny) } else { d.size.height = max(minSide, p.y - d.minY) }
+                        let full = scan.image?.size ?? .zero
+                        let minSide = min(80, full.width, full.height)
+                        if i % 2 == 0 { let nx = min(p.x, d.maxX - minSide); d.size.width = d.maxX - max(0, nx); d.origin.x = max(0, nx) } else { d.size.width = max(minSide, min(p.x, full.width) - d.minX) }
+                        if i < 2 { let ny = min(p.y, d.maxY - minSide); d.size.height = d.maxY - max(0, ny); d.origin.y = max(0, ny) } else { d.size.height = max(minSide, min(p.y, full.height) - d.minY) }
                         scan.cropDraft = d
                     })
             }

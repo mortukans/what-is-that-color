@@ -63,6 +63,7 @@ struct RootView: View {
         .environment(router)
         .onAppear {
             if SettingsView.isTestFlight { HangWatch.shared.start() }
+            if let t = LaunchConfig.testPhoto { scan.show(t.photo) }
             if let t = LaunchConfig.value("-tab") { router.tab = t == "favorites" ? .favorites : t == "palettes" ? .palettes : .scan }
         }
     }
