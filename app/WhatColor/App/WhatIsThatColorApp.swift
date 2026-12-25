@@ -63,7 +63,10 @@ struct RootView: View {
         .environment(router)
         .onAppear {
             if SettingsView.isTestFlight { HangWatch.shared.start() }
-            if let t = LaunchConfig.testPhoto { scan.show(t.photo) }
+            if let t = LaunchConfig.testPhoto {
+                // `-photoDelay 6`: as if the photo first had to come from iCloud.
+                if let d = LaunchConfig.value("-photoDelay").flatMap(Double.init) { scan.open { try? await Task.sleep(for: .seconds(d)); return t.photo } } else { scan.show(t.photo) }
+            }
             if let t = LaunchConfig.value("-tab") { router.tab = t == "favorites" ? .favorites : t == "palettes" ? .palettes : .scan }
         }
     }

@@ -10,7 +10,7 @@ final class ScanSession {
     enum Facing { case back, front }
     enum CameraState: Equatable { case notDetermined, ok, denied, restricted, interrupted }
 
-    let camera: LiveCamera? = (LiveCamera.isAvailable && !LaunchConfig.uiTest) ? LiveCamera() : nil
+    let camera: LiveCamera?
     var cameraState: CameraState = ScanSession.currentAuthorization()
     var source: Source = .camera
     var facing: Facing = .back
@@ -43,6 +43,8 @@ final class ScanSession {
     /// Replaced in tests.
     @ObservationIgnored var authorization: () -> CameraState = ScanSession.currentAuthorization
     var backdrop: UIImage?           // small, already blurred copy of the frozen picture, for the space around it
+    /// How long the watchdog waits for a first frame before each step. Shorter in tests.
+    @ObservationIgnored var watchStep: Duration = .seconds(2)
     private var cameraWatch: Task<Void, Never>?
     private var idleStop: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
@@ -50,6 +52,8 @@ final class ScanSession {
     var reveal: CaptureReveal?
 
     var isLive: Bool { source == .camera && !isFrozen }
+    /// The front camera is shown like a mirror; its pixels are not mirrored.
+    var isMirrored: Bool { facing == .front && source == .camera }
     var sourceKind: SourceKind { source == .photo ? .photo : .camera }
     /// Live frames come from a real camera (false in the simulator, where a still photo stands in).
     var hasRealCamera: Bool { camera != nil }
@@ -66,12 +70,18 @@ final class ScanSession {
         }
     }
 
-    init() {
+    /// Tests pass a camera of their own: without a device behind it, it is a camera that never sends a picture.
+    init(camera: LiveCamera? = (LiveCamera.isAvailable && !LaunchConfig.uiTest) ? LiveCamera() : nil) {
+        self.camera = camera
         camera?.onFrame = { [weak self] cg in Task { @MainActor in self?.ingest(cg) } }
         camera?.onRuntimeError = { [weak self] why in Task { @MainActor in
             guard let self else { return }
             RevealLog.add("camera error \(why)")
-            if self.wantsCamera, self.isLive, self.cameraState == .ok { self.camera?.restart(front: self.facing == .front); self.watchCamera() }
+            if self.wantsCamera, self.isLive, self.cameraState == .ok {
+                self.camera?.restart(front: self.facing == .front)
+                // Already waiting for a first picture: a camera that fails again and again must still reach "Try again".
+                if !self.awaitingFirstFrame { self.watchCamera() }
+            }
         } }
         camera?.onInterrupted = { [weak self] on in Task { @MainActor in self?.cameraInterrupted(on) } }
     }
@@ -148,15 +158,16 @@ final class ScanSession {
         awaitingFirstFrame = true
         cameraWatch?.cancel()
         cameraWatch = Task { @MainActor [weak self] in
+            guard let step = self?.watchStep else { return }
             for attempt in 1...2 {
-                try? await Task.sleep(for: .seconds(2))
+                try? await Task.sleep(for: step)
                 guard !Task.isCancelled, let self, self.isLive, self.cameraState == .ok, self.awaitingFirstFrame else { return }
                 RevealLog.add("camera: no frames after 2 s, restart \(attempt)")
                 self.analysing = false
                 self.camera?.restart(front: self.facing == .front)
             }
             // Still nothing: say so and offer "Try again" instead of a black screen.
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: step)
             guard !Task.isCancelled, let self, self.isLive, self.cameraState == .ok, self.awaitingFirstFrame else { return }
             RevealLog.add("camera: gave up waiting for frames")
             self.stalled = true; self.cameraState = .interrupted
@@ -209,6 +220,7 @@ final class ScanSession {
     /// Shutter: stop the frame immediately, then analyse it fully.
     func freeze(from screenPoint: CGPoint?) {
         guard image != nil else { return }
+        cancelLoading()          // a photo still on its way must not replace the picture just taken
         lensOrigin = screenPoint; isFrozen = true
         backdrop = pixels.flatMap(Backdrop.make)
         RevealLog.add("freeze")
@@ -219,6 +231,7 @@ final class ScanSession {
     /// permission this lands on the screen that explains it, instead of staying stuck on the photo.
     func retake() {
         RevealLog.add("retake"); CaptureOverlay.shared.cancel("retake")
+        cancelLoading()          // nor pull the person away from the camera they just went back to
         if source == .photo { source = .camera; image = nil; pixels = nil; result = nil; reading = nil; target = nil }
         loadError = false; backdrop = nil
         isFrozen = false; isCropping = false; crop = nil; inspected = nil; zoom = 1
@@ -229,19 +242,26 @@ final class ScanSession {
     // MARK: Photos
 
     func open(_ item: PhotosPickerItem) {
+        open {
+            guard let data = try? await item.loadTransferable(type: Data.self), !Task.isCancelled else { return nil }
+            // Decoding and reading a big photo takes a while: never on the main thread.
+            return await Task.detached(priority: .userInitiated) { PreparedPhoto(data: data) }.value
+        }
+    }
+    func open(prepare: @escaping () async -> PreparedPhoto?) {
         loadTask?.cancel()
         isLoading = true; loadError = false
         loadTask = Task {
-            let data = try? await item.loadTransferable(type: Data.self)
-            guard !Task.isCancelled else { return }
-            // Decoding and reading a big photo takes a while: never on the main thread.
-            let photo = await Task.detached(priority: .userInitiated) { data.flatMap(PreparedPhoto.init(data:)) }.value
+            let photo = await prepare()
             guard !Task.isCancelled else { return }
             isLoading = false
             show(photo)
         }
     }
-    func cancelLoading() { loadTask?.cancel(); loadTask = nil; isLoading = false }
+    func cancelLoading() {
+        loadTask?.cancel(); loadTask = nil; isLoading = false
+        if source == .photo, image == nil { loadError = true }      // back to "Couldn't open", which has the way out
+    }
 
     /// Shows a photo that is ready, or the "Couldn't open" screen for nil.
     func show(_ photo: PreparedPhoto?) {
@@ -265,7 +285,8 @@ final class ScanSession {
         refresh()
     }
     func retarget(_ p: CGPoint) { target = p; if mode != .spot { mode = .spot }; readSpot() }
-    func nudge(dx: CGFloat, dy: CGFloat) { guard let t = target else { return }; retarget(CGPoint(x: t.x + dx, y: t.y + dy)) }
+    /// One pixel in the direction seen on screen.
+    func nudge(dx: CGFloat, dy: CGFloat) { guard let t = target else { return }; retarget(CGPoint(x: t.x + (isMirrored ? -dx : dx), y: t.y + dy)) }
     func readSpot() {
         guard let px = pixels, let t = target else { reading = nil; return }
         let c = CGPoint(x: min(CGFloat(px.width - 1), max(0, t.x)), y: min(CGFloat(px.height - 1), max(0, t.y)))
@@ -274,7 +295,7 @@ final class ScanSession {
     }
     func analyse() {
         guard let px = pixels else { return }
-        result = Analyzer.analyse(px, region: crop)
+        result = Analyzer.analyse(px, region: crop); inspected = nil      // the marked band belonged to the old result
         if mode == .spot { readSpot() }
     }
 
