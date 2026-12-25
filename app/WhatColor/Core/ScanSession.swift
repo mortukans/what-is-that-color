@@ -38,7 +38,12 @@ final class ScanSession {
     /// late camera notifications can't switch the camera back on or show "Camera paused" for nothing.
     private(set) var wantsCamera = false
     /// The scanner is the visible screen (not another tab, not under a pushed page).
-    var isOnScreen = false
+    var isOnScreen = false {
+        didSet { if isOnScreen, let p = waitingPhoto { waitingPhoto = nil; show(p) } }
+    }
+    /// A photo that became ready while another tab or page was open. Showing it there hid that tab's bar (no way back)
+    /// and poured over it, so it waits for the scanner. The inner nil is a photo that didn't open.
+    @ObservationIgnored private var waitingPhoto: PreparedPhoto??
     private var stalled = false      // the watchdog gave up; a late frame puts the live picture back
     /// Replaced in tests.
     @ObservationIgnored var authorization: () -> CameraState = ScanSession.currentAuthorization
@@ -249,17 +254,17 @@ final class ScanSession {
         }
     }
     func open(prepare: @escaping () async -> PreparedPhoto?) {
-        loadTask?.cancel()
+        loadTask?.cancel(); waitingPhoto = nil
         isLoading = true; loadError = false
         loadTask = Task {
             let photo = await prepare()
             guard !Task.isCancelled else { return }
             isLoading = false
-            show(photo)
+            if isOnScreen { show(photo) } else { waitingPhoto = .some(photo) }
         }
     }
     func cancelLoading() {
-        loadTask?.cancel(); loadTask = nil; isLoading = false
+        loadTask?.cancel(); loadTask = nil; waitingPhoto = nil; isLoading = false
         if source == .photo, image == nil { loadError = true }      // back to "Couldn't open", which has the way out
     }
 

@@ -366,6 +366,17 @@ final class ScanSessionTests: XCTestCase {
         await wait(0.6)
         XCTAssertEqual(s.source, .camera); XCTAssertTrue(s.isFrozen)
     }
+    func testAPhotoReadyWhileAnotherTabIsOpenWaitsForTheScanner() async {
+        for broken in [false, true] {
+            let s = live(), p = broken ? nil : photo(.red)
+            s.open { p }
+            s.isOnScreen = false; s.stopCamera()                                                            // Favorites
+            await wait(0.3)
+            XCTAssertFalse(s.isFrozen, "a frozen scanner hides the tab bar, also on Favorites"); XCTAssertFalse(s.isLoading)
+            s.isOnScreen = true
+            XCTAssertEqual(s.source, .photo); XCTAssertEqual(s.loadError, broken)
+        }
+    }
     func testCancelAfterABrokenPhotoKeepsTheWayOut() async {
         let s = live()
         s.show(nil)
@@ -389,8 +400,7 @@ final class ScanSessionTests: XCTestCase {
         await wait(1); XCTAssertEqual(s.cameraState, .interrupted)
         s.resumeCamera()                                                                                    // Try again
         XCTAssertEqual(s.cameraState, .ok); XCTAssertTrue(s.wantsCamera)
-        c.onFrame?(frame)
-        await wait(1.3)
+        for _ in 0..<13 { c.onFrame?(frame); await wait(0.1) }                                              // pictures flow again
         XCTAssertEqual(s.cameraState, .ok); XCTAssertNotNil(s.image); XCTAssertEqual(s.result?.lead?.tone.hex, "#00FF00")
         s.stopCamera()
     }

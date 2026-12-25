@@ -62,8 +62,7 @@ struct ScannerView: View {
         .photosPicker(isPresented: $showPicker, selection: $pickedItem, matching: .images, photoLibrary: .shared())
         .onChange(of: pickedItem) { _, item in if let item { scan.open(item); pickedItem = nil } }
         .onChange(of: scan.photosOpened) { _, _ in
-            // Not over another tab or a pushed page, when the photo took a while to arrive.
-            if revealEnabled, scan.isOnScreen, let tone = scan.result?.lead?.tone { playReveal(tone, "Main color in photo") }
+            if revealEnabled, let tone = scan.result?.lead?.tone { playReveal(tone, "Main color in photo") }
         }
         .onChange(of: scan.isFrozen) { _, frozen in if !frozen { scan.endReveal("retake") } }
         .onAppear {

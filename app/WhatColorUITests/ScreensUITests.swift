@@ -207,6 +207,7 @@ final class ScreensUITests: XCTestCase {
         XCTAssertFalse(pour.waitForExistence(timeout: 11))
         Shot.save(app, "27_late_photo_other_tab")
         app.tabBars.buttons["Scan"].tap()
+        Shot.save(app, "27b_late_photo_on_return")
         XCTAssertTrue(app.buttons["Back to camera"].waitForExistence(timeout: 5), "the photo is there on return")
     }
 
