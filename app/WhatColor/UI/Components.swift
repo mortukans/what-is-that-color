@@ -73,7 +73,6 @@ struct LiveReadout: View {
     var strip: [Tone] = []
     var isFavorite: Bool
     var onFavorite: () -> Void
-    var onReadAloud: () -> Void = {}
     var body: some View {
         HStack(spacing: 12) {
             Group { if let tone { SampleFill(tone: tone, corner: 12) } else { RoundedRectangle(cornerRadius: 12).fill(.gray.opacity(0.3)) } }
@@ -101,7 +100,9 @@ struct LiveReadout: View {
         .cameraGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityElement(children: .contain)
-        .accessibilityAction(named: "Read current color", onReadAloud)
+        .accessibilityAction(named: "Read current color") {
+            AccessibilityNotification.Announcement(tone.map { "\($0.name), \($0.descriptor.lowercased())" } ?? "No color yet").post()
+        }
     }
 }
 
@@ -239,7 +240,7 @@ struct CopyValueButton: View {
 struct PalettePreview: View {
     let palette: Palette
     var body: some View {
-        let t = palette.tones; let r = palette.roles.map { min($0, max(0, t.count - 1)) }
+        let t = palette.tones; let r = t.isEmpty ? [0, 0, 0] : palette.usableRoles
         if t.isEmpty { EmptyView() } else {
             VStack(alignment: .leading, spacing: 8) {
                 Text(palette.name).font(.title3.weight(.bold)).foregroundStyle(t[r[1]].color)
@@ -262,9 +263,13 @@ struct EmptyState: View {
     var action: (String, () -> Void)? = nil
     var secondary: (String, () -> Void)? = nil
     var body: some View {
+        // Very large text on a small phone doesn't fit: then it scrolls, so the buttons can always be reached.
+        ViewThatFits(in: .vertical) { column; ScrollView { column } }
+    }
+    private var column: some View {
         VStack(spacing: 12) {
             Image(systemName: symbol).font(.title2).frame(width: 64, height: 64).background(Color.fill, in: Circle())
-            Text(title).font(.title3.weight(.semibold))
+            Text(title).font(.title3.weight(.semibold)).multilineTextAlignment(.center)
             Text(message).font(.body).foregroundStyle(Color.labelSecondary).multilineTextAlignment(.center)
             if let action { PrimaryButton(title: action.0, action: action.1).padding(.top, 6) }
             if let secondary { SecondaryButton(title: secondary.0, action: secondary.1) }
@@ -331,7 +336,11 @@ struct ToastView: View {
         .padding(.horizontal, 16).frame(minHeight: 44)
         .glass(Capsule())
         .accessibilityElement(children: .contain)
-        .task(id: toast.id) { try? await Task.sleep(for: .seconds(4)); dismiss() }
+        .task(id: toast.id) {
+            // A newer toast cancels this wait; the old one must not take the new one (and its Undo) away with it.
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            dismiss()
+        }
     }
 }
 

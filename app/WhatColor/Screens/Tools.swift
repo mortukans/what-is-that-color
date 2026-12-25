@@ -108,7 +108,7 @@ struct SettingsView: View {
             Section("Privacy") {
                 Text("Color analysis happens on your iPhone. Camera frames are read in memory and never saved. Favorites and palettes are stored only on this device. A frozen frame is lost when you leave it.").font(.footnote)
                 Button { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } } label: {
-                    LabeledContent("Camera access", value: cameraState == .ok ? "Allowed" : cameraState == .denied ? "Off" : cameraState == .restricted ? "Restricted" : "Not asked")
+                    LabeledContent("Camera access", value: cameraState == .ok || cameraState == .interrupted ? "Allowed" : cameraState == .denied ? "Off" : cameraState == .restricted ? "Restricted" : "Not asked")
                 }.foregroundStyle(.primary)
             }
             Section("How to get a better reading") {
