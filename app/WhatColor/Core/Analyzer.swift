@@ -49,7 +49,9 @@ enum Analyzer {
 
     /// Scene analysis: deterministic k-means (k ≤ 5) in Lab, merge clusters closer than ΔE 10, shares < 3 % → “Other”,
     /// largest-remainder rounding so displayed shares always total 100. `maxPoints` bounds the work (live frames use fewer).
-    static func analyse(_ p: PixelBuffer, region: CGRect? = nil, maxPoints: Double = 9000) -> SceneResult {
+    /// `cluster` is only replaced in tests, to compare with the clustering of version 1.0.1.
+    static func analyse(_ p: PixelBuffer, region: CGRect? = nil, maxPoints: Double = 9000,
+                        cluster: ([Lab]) -> (centres: [Lab], counts: [Double]) = Analyzer.kMeans) -> SceneResult {
         let full = CGRect(x: 0, y: 0, width: p.width, height: p.height)
         let rg = (region ?? full).intersection(full).integral
         guard rg.width >= 1, rg.height >= 1 else { return SceneResult(kind: .empty, tones: [], other: 0, isDark: false) }
@@ -64,7 +66,7 @@ enum Analyzer {
         guard !pts.isEmpty else { return SceneResult(kind: .empty, tones: [], other: 0, isDark: false) }
         let dark = sumL / Double(pts.count) < 22
 
-        let (C, assign) = kMeans(pts)
+        let (C, assign) = cluster(pts)
         var groups = C.indices.map { i in (lab: C[i], n: assign[i]) }.filter { $0.n > 0 }.sorted { $0.n > $1.n }
         var i = 0
         while i < groups.count {
@@ -87,7 +89,7 @@ enum Analyzer {
             let t = Naming.tone(measured: ColorMath.rgb(g.lab)); let share = g.n / Double(pts.count) * 100
             byHex[t.hex] = (t, (byHex[t.hex]?.1 ?? 0) + share)
         }
-        let tones = byHex.values.sorted { $0.1 > $1.1 }
+        let tones = byHex.values.sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.hex < $1.0.hex }      // equal shares: always the same lead
         let keep = Array(tones.filter { $0.1 >= 3 }.prefix(5))
         let otherRaw = tones.filter { t in !keep.contains { $0.0.hex == t.0.hex } }.reduce(0) { $0 + $1.1 }
         var parts = keep.map(\.1); if otherRaw > 0.5 { parts.append(otherRaw) }
