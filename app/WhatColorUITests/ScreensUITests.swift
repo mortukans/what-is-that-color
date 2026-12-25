@@ -175,8 +175,6 @@ final class ScreensUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.1); Shot.save(app, "11d_capture_spot_code")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap(); settle(1)
         Shot.save(app, "11e_capture_skipped")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.18)).tap(); settle(1)
-        Shot.save(app, "11f_spot_near_top")
         // One tap on Retake while the colour is up goes straight back to the live camera.
         app.buttons["Retake"].tap(); settle(1.5)
         app.buttons["Freeze frame"].tap()
@@ -202,5 +200,155 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(pick.isHittable, "Pick a detail reachable at AX5")
         settle()
         Shot.save(app, "ax_05z_scene_results_bottom")
+    }
+
+    // MARK: 1.0.2
+
+    /// A point of the frozen picture (0…1 across and down), wherever it is on this phone.
+    private func onPhoto(_ app: XCUIApplication, _ x: Double, _ y: Double) -> XCUICoordinate {
+        let f = app.images["Frozen frame"].firstMatch.frame
+        return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.minX + f.width * x, dy: f.minY + f.height * y))
+    }
+    /// The colour code shown in the results sheet.
+    private func readHex(_ app: XCUIApplication) -> (r: Int, g: Int, b: Int)? {
+        let e = app.buttons.matching(NSPredicate(format: "label CONTAINS '#' AND label CONTAINS 'px sample'")).firstMatch
+        guard e.waitForExistence(timeout: 5), let i = e.label.firstIndex(of: "#") else { return nil }
+        guard let v = Int(e.label[e.label.index(after: i)...].prefix(6), radix: 16) else { return nil }
+        return (v >> 16, v >> 8 & 255, v & 255)
+    }
+
+    func test12_SpotAtTheTopEdge() {
+        let app = launch()
+        XCTAssertTrue(app.buttons["Freeze frame"].waitForExistence(timeout: 15)); settle()
+        app.buttons["Freeze frame"].tap(); settle(1.5)
+        for _ in 0..<4 {                                       // each tap brings the tapped point to the middle
+            let f = app.images["Frozen frame"].firstMatch.frame
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.minX + f.width * 0.65, dy: max(f.minY + 12, 185))).tap(); settle(0.8)
+        }
+        Shot.save(app, "20_spot_top_edge")
+        XCTAssertGreaterThan(app.images["Frozen frame"].firstMatch.frame.minY, 60, "the picture starts below the top: this is where the black band was")
+    }
+
+    /// A finger never lands perfectly still: the colour read must be the one that was touched.
+    func test13_WobblyTouchReadsTheTouchedSpot() throws {
+        let app = launch()
+        XCTAssertTrue(app.buttons["Freeze frame"].waitForExistence(timeout: 15)); settle()
+        app.buttons["Freeze frame"].tap(); settle(1.5)
+        let handle = onPhoto(app, 0.865, 0.6)                  // the cup's thin red handle, pale table all around
+        handle.press(forDuration: 0.2, thenDragTo: handle.withOffset(CGVector(dx: 0, dy: 4)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        settle()
+        Shot.save(app, "21_wobbly_touch")
+        let c = try XCTUnwrap(readHex(app))
+        XCTAssertGreaterThan(c.r - c.g, 60, "read \(c), expected the red handle")
+    }
+
+    func test14_PinchKeepsModeAndZoom() {
+        let app = launch()
+        XCTAssertTrue(app.buttons["Freeze frame"].waitForExistence(timeout: 15)); settle()
+        app.buttons["Freeze frame"].tap(); settle(1.5)
+        let photo = app.images["Frozen frame"].firstMatch
+        let w0 = photo.frame.width
+        app.pinch(withScale: 2, velocity: 2); settle()
+        let w1 = photo.frame.width
+        XCTAssertGreaterThan(w1, w0 * 1.2)
+        app.pinch(withScale: 1.3, velocity: 1); settle()
+        XCTAssertGreaterThan(photo.frame.width, w1 * 1.02, "a second pinch goes on from the first")
+        XCTAssertTrue(app.buttons["Save palette"].exists, "a pinch must not switch Scene to Spot")
+        Shot.save(app, "22_pinched_twice")
+    }
+
+    func test15_CropMovesAndMatchesTheFrontCamera() {
+        let app = launch()
+        XCTAssertTrue(app.buttons["Freeze frame"].waitForExistence(timeout: 15)); settle()
+        app.buttons["Switch camera"].tap(); settle()
+        app.buttons["Freeze frame"].tap(); settle(1.5)
+        app.buttons["Crop"].tap(); settle()
+        onPhoto(app, 0.5, 0.45).press(forDuration: 0.1, thenDragTo: onPhoto(app, 0.5, 0.65), withVelocity: .slow, thenHoldForDuration: 0.2); settle(0.5)
+        Shot.save(app, "23a_crop_moved_down")                  // was 30–70 %, now 50–90 %
+        // Tighten around the cup's handle, which the front camera shows on the left.
+        onPhoto(app, 0.9, 0.5).press(forDuration: 0.1, thenDragTo: onPhoto(app, 0.19, 0.56), withVelocity: .slow, thenHoldForDuration: 0.2)
+        onPhoto(app, 0.1, 0.9).press(forDuration: 0.1, thenDragTo: onPhoto(app, 0.095, 0.64), withVelocity: .slow, thenHoldForDuration: 0.2)
+        settle(0.5); Shot.save(app, "23b_crop_front_handle")
+        app.buttons["Apply"].tap(); settle()
+        Shot.save(app, "23c_crop_front_result")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES[c] %@", ".*\\bred\\b.*")).firstMatch.exists, "the red handle inside the box is found")
+    }
+
+    func test16_PhotoHasAWayBack() {
+        var app = launch(["-openPhoto", "cafe"])
+        XCTAssertTrue(app.buttons["Back to camera"].waitForExistence(timeout: 15)); settle()
+        Shot.save(app, "24a_photo")
+        app.buttons["Back to camera"].tap()
+        XCTAssertTrue(app.buttons["Freeze frame"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Favorites"].isHittable)
+        app.terminate()
+        app = launch(["-openPhoto", "broken", "-cameraState", "denied"])
+        XCTAssertTrue(app.staticTexts["Couldn’t open this photo"].waitForExistence(timeout: 15)); settle()
+        Shot.save(app, "24b_photo_broken")
+        XCTAssertFalse(app.buttons["Crop"].exists)
+        app.buttons["Back to camera"].tap()
+        XCTAssertTrue(app.staticTexts["Camera access is off"].waitForExistence(timeout: 5))
+    }
+
+    /// The dark-photo note and Spot with scene colours make the sheet taller; its last buttons must stay on screen.
+    func test17_TallSheetsFit() {
+        let app = launch(["-openPhoto", "dark"])
+        let save = app.buttons["Save palette"]
+        XCTAssertTrue(save.waitForExistence(timeout: 15)); settle()
+        Shot.save(app, "25a_dark_photo")
+        XCTAssertLessThanOrEqual(save.frame.maxY, app.frame.maxY - 8)
+        app.buttons["Spot"].tap(); settle(0.5)
+        app.buttons["Show scene colors"].tap(); settle()
+        Shot.save(app, "25b_spot_with_scene")
+        XCTAssertLessThanOrEqual(app.buttons["Hide scene colors"].frame.maxY, app.frame.maxY - 36)
+    }
+
+    func test18_OneColorPalette() {
+        let app = launch(["-openPhoto", "red"])
+        XCTAssertTrue(app.buttons["Add to Palette"].waitForExistence(timeout: 15)); settle()
+        app.buttons["Add to Palette"].tap()
+        let name = app.textFields["Palette name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap(); name.typeText("Just red")
+        app.buttons["Save"].tap(); settle(1.5)
+        app.buttons["Copy All HEX"].tap(); settle(0.5)
+        Shot.save(app, "26a_one_color_detail")
+        XCTAssertTrue(app.staticTexts["Copied 1 code"].exists)
+        app.tabBars.buttons["Palettes"].tap(); settle()
+        Shot.save(app, "26b_one_color_list")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '1 colors'")).firstMatch.exists)
+    }
+
+    func test19_NewMessageStays() {
+        let app = launch(["-tab", "favorites"])
+        XCTAssertTrue(app.navigationBars["Favorites"].waitForExistence(timeout: 15))
+        app.staticTexts["Tomato Red"].firstMatch.tap(); settle()
+        app.buttons["Remove from Favorites"].tap()
+        app.buttons["Save to Favorites"].tap()
+        settle(1.2)
+        XCTAssertTrue(app.staticTexts["Saved to Favorites"].exists, "the second message replaces the first and stays")
+    }
+
+    func test20_LargestTextMoreScreens() {
+        let big = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        var app = launch(big + ["-cameraState", "denied"]); settle(2)
+        Shot.save(app, "ax_02d_camera_denied")
+        let open = app.buttons["Open iPhone Settings"]
+        for _ in 0..<6 where !(open.isHittable && open.frame.maxY < app.tabBars.firstMatch.frame.minY) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(open.isHittable)
+        Shot.save(app, "ax_02d_camera_denied_bottom")
+        app.terminate()
+        app = launch(big + ["-openPhoto", "cafe"]); settle(2)
+        Shot.save(app, "ax_24_photo")
+        app.buttons["Spot"].tap(); settle()
+        Shot.save(app, "ax_06_spot")
+        app.terminate()
+        app = launch(big + ["-tab", "favorites"]); settle(2)
+        app.staticTexts["Tomato Red"].firstMatch.tap(); settle()
+        Shot.save(app, "ax_07_tone_detail")
+        app.swipeUp(); settle(); Shot.save(app, "ax_07z_tone_detail")
+        app.tabBars.buttons["Palettes"].tap(); settle(); Shot.save(app, "ax_10_palettes")
+        app.terminate()
+        app = launch(big + ["-welcome"]); settle(2); Shot.save(app, "ax_01_welcome")
     }
 }
