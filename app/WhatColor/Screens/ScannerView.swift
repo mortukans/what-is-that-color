@@ -15,7 +15,8 @@ struct ScannerView: View {
     /// While a finger is on a frozen picture the picture stays put; it used to re-centre under the finger, so the
     /// smallest wobble read a different spot than the one touched.
     @State private var heldRect: CGRect?
-    @State private var beforeTouch: (mode: ScanMode, target: CGPoint?)?
+    @State private var beforeTouch: (mode: ScanMode, target: CGPoint?, start: CGPoint)?
+    @State private var pinchedTouch: CGPoint?      // where the touch began that turned into a pinch
     @State private var pinchBase: CGFloat?
     @GestureState private var touching = false
     @GestureState private var pinching = false
@@ -61,7 +62,8 @@ struct ScannerView: View {
         .photosPicker(isPresented: $showPicker, selection: $pickedItem, matching: .images, photoLibrary: .shared())
         .onChange(of: pickedItem) { _, item in if let item { scan.open(item); pickedItem = nil } }
         .onChange(of: scan.photosOpened) { _, _ in
-            if revealEnabled, let tone = scan.result?.lead?.tone { playReveal(tone, "Main color in photo") }
+            // Not over another tab or a pushed page, when the photo took a while to arrive.
+            if revealEnabled, scan.isOnScreen, let tone = scan.result?.lead?.tone { playReveal(tone, "Main color in photo") }
         }
         .onChange(of: scan.isFrozen) { _, frozen in if !frozen { scan.endReveal("retake") } }
         .onAppear {
@@ -98,7 +100,7 @@ struct ScannerView: View {
     private func geometry(_ area: CGRect) -> (rect: CGRect, mirror: Bool) {
         guard let img = scan.image else { return (area, false) }
         let iw = img.size.width, ih = img.size.height
-        let mirror = scan.facing == .front && scan.source == .camera
+        let mirror = scan.isMirrored
         if scan.isLive {
             // Live: aspect-fill the whole screen, exactly like the camera preview layer.
             let s = max(area.width / iw, area.height / ih)
@@ -122,9 +124,10 @@ struct ScannerView: View {
         return (CGRect(x: x, y: y, width: w, height: h), mirror)
     }
     private func toImage(_ p: CGPoint, _ area: CGRect) -> CGPoint? {
-        let g = geometry(area), s = g.rect.width / (scan.image?.size.width ?? 1)
+        guard let img = scan.image else { return nil }                              // no picture yet, or an error screen
+        let g = geometry(area), s = g.rect.width / img.size.width
         guard g.rect.contains(p) else { return nil }                                // taps outside the photo stay inactive
-        var x = (p.x - g.rect.minX) / s; if g.mirror { x = (scan.image?.size.width ?? 0) - x }
+        var x = (p.x - g.rect.minX) / s; if g.mirror { x = img.size.width - x }
         return CGPoint(x: x, y: (p.y - g.rect.minY) / s)
     }
     private func toScreen(_ p: CGPoint, _ area: CGRect) -> CGPoint {
@@ -167,7 +170,7 @@ struct ScannerView: View {
                 TwoToneTarget().position(toScreen(t, area)).animation(reduceMotion ? nil : Motion.targetEntry, value: scan.mode)
             }
             if let p = loupeAt, let img = scan.image, let t = scan.target {
-                SampleLoupe(image: img, point: t, size: scan.size).position(x: p.x, y: p.y < 220 ? p.y + 130 : p.y - 150)
+                SampleLoupe(image: img, point: t, size: scan.size).scaleEffect(x: scan.isMirrored ? -1 : 1, y: 1).position(x: p.x, y: p.y < 220 ? p.y + 130 : p.y - 150)
             }
             if scan.isCropping { 
                 // The front camera's picture is shown mirrored: mirror the box with it, so it frames what is under it.
@@ -182,9 +185,11 @@ struct ScannerView: View {
         .gesture(DragGesture(minimumDistance: 0)
             .updating($touching) { _, on, _ in on = true }
             .onChanged { v in
-                guard !scan.isCropping, pinchBase == nil, let p = toImage(v.location, area) else { return }
+                // Fingers rarely lift together: the one left after a pinch must not read a spot.
+                if pinchBase != nil { pinchedTouch = v.startLocation }
+                guard !scan.isCropping, pinchedTouch != v.startLocation, let p = toImage(v.location, area) else { return }
                 if scan.isFrozen, v.location.y > area.height - sheetHeight { return }
-                if beforeTouch == nil { beforeTouch = (scan.mode, scan.target) }
+                if beforeTouch == nil { beforeTouch = (scan.mode, scan.target, v.startLocation) }
                 if scan.isFrozen, heldRect == nil { heldRect = g.rect }
                 scan.retarget(p); loupeAt = v.location; showTip = false
             }
@@ -196,6 +201,7 @@ struct ScannerView: View {
                 if pinchBase == nil {
                     pinchBase = scan.zoom                      // each pinch carries on from the current zoom
                     // The pinch's first finger was read as a tap: undo that, a pinch only zooms.
+                    pinchedTouch = beforeTouch?.start
                     if let b = beforeTouch { scan.target = b.target; if scan.mode != b.mode { scan.setMode(b.mode) } else if b.mode == .spot { scan.readSpot() } }
                     loupeAt = nil; heldRect = nil
                 }
@@ -207,7 +213,7 @@ struct ScannerView: View {
         .onChange(of: pinching) { _, on in if !on { pinchBase = nil } }
     }
     private func endTouch() {
-        loupeAt = nil; beforeTouch = nil
+        loupeAt = nil; beforeTouch = nil; pinchedTouch = nil
         if heldRect != nil { withAnimation(reduceMotion ? nil : Motion.openTone) { heldRect = nil } }
     }
 
