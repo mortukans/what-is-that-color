@@ -98,11 +98,16 @@ struct ToneDetailView: View {
                 .overlay(alignment: .top) { Divider() }
         }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { FavoriteButton(isOn: store.isFavorite(tone.hex)) { store.toggleFavorite(tone, source: .manual) } }
+            ToolbarItem(placement: .primaryAction) { FavoriteButton(isOn: store.isFavorite(tone.hex)) { store.toggleFavorite(tone, source: .manual); saveNickname(nickname) } }
             ToolbarItem(placement: .primaryAction) { ShareLink(item: "\(tone.name) \(tone.hex)") { Image(systemName: "square.and.arrow.up") } }
         }
         .onAppear { nickname = store.favorites.first { $0.tone.hex == tone.hex }?.nickname ?? "" }
-        .onChange(of: nickname) { _, n in if let i = store.favorites.firstIndex(where: { $0.tone.hex == tone.hex }) { store.favorites[i].nickname = n } }
+        .onChange(of: nickname) { _, n in saveNickname(n) }
+    }
+    /// A nickname belongs to a favorite; one typed before tapping the heart is kept for that moment.
+    private func saveNickname(_ n: String) {
+        guard let i = store.favorites.firstIndex(where: { $0.tone.hex == tone.hex }), store.favorites[i].nickname != n else { return }
+        store.favorites[i].nickname = n
     }
     private func contrastTile(_ label: String, _ fg: RGB) -> some View {
         let r = ColorMath.contrast(fg, tone.rgb)

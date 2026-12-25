@@ -19,6 +19,20 @@ enum LaunchConfig {
         guard let i = args.firstIndex(of: key), args.indices.contains(i + 1) else { return nil }
         return args[i + 1]
     }
+    /// `-openPhoto cafe|dark|red|broken`: the scanner starts as if that photo had just been chosen (UI tests only).
+    static var testPhoto: (name: String, photo: PreparedPhoto?)? {
+        guard uiTest, let name = value("-openPhoto") else { return nil }
+        if name == "cafe" { return (name, WelcomeArt.cafe.flatMap(PreparedPhoto.init(image:))) }
+        let bands: [UIColor] = name == "dark" ? [UIColor(red: 0.07, green: 0.10, blue: 0.09, alpha: 1), UIColor(red: 0.20, green: 0.06, blue: 0.05, alpha: 1), UIColor(red: 0.07, green: 0.08, blue: 0.24, alpha: 1)]
+            : name == "red" ? [UIColor(red: 197 / 255, green: 75 / 255, blue: 54 / 255, alpha: 1)] : []
+        guard !bands.isEmpty else { return (name, nil) }
+        let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.preferredRange = .standard
+        let img = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400), format: f).image { c in
+            var x = 0.0
+            for (i, b) in bands.enumerated() { let w = i == 0 && bands.count > 1 ? 340.0 : bands.count == 1 ? 600 : 130; b.setFill(); c.fill(CGRect(x: x, y: 0, width: w, height: 400)); x += w }
+        }
+        return (name, PreparedPhoto(image: img))
+    }
 }
 
 struct Toast: Identifiable, Equatable {
@@ -30,11 +44,11 @@ struct Toast: Identifiable, Equatable {
     static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
 }
 
-enum AppearanceSetting: String, CaseIterable, Codable, Identifiable { case auto = "Auto", light = "Light", dark = "Dark"; var id: String { rawValue } }
-enum CodeFormat: String, CaseIterable, Codable, Identifiable { case hex = "HEX", rgb = "RGB", hsl = "HSL"; var id: String { rawValue } }
-enum ScanMode: String, CaseIterable, Codable, Identifiable { case scene = "Scene", spot = "Spot"; var id: String { rawValue } }
+enum AppearanceSetting: String, CaseIterable, Codable, Identifiable, Sendable { case auto = "Auto", light = "Light", dark = "Dark"; var id: String { rawValue } }
+enum CodeFormat: String, CaseIterable, Codable, Identifiable, Sendable { case hex = "HEX", rgb = "RGB", hsl = "HSL"; var id: String { rawValue } }
+enum ScanMode: String, CaseIterable, Codable, Identifiable, Sendable { case scene = "Scene", spot = "Spot"; var id: String { rawValue } }
 
-struct Settings: Codable, Equatable {
+struct Settings: Codable, Equatable, Sendable {
     var defaultMode: ScanMode = .scene
     var sampleSize: SampleSize = .standard
     var codeFormat: CodeFormat = .hex
@@ -63,16 +77,18 @@ enum StoreError: Error { case saveFailed }
 /// Single source of truth for everything the person keeps. All data stays on device (Application Support/store.json).
 @Observable @MainActor
 final class AppStore {
-    var favorites: [Favorite] = []
-    var palettes: [Palette] = []
-    var recents: [RecentScan] = []
+    // Every change is saved, whatever made it: undo, nicknames and role swaps used to be lost on the next launch.
+    var favorites: [Favorite] = [] { didSet { persist() } }
+    var palettes: [Palette] = [] { didSet { persist() } }
+    var recents: [RecentScan] = [] { didSet { persist() } }
     var settings = Settings() { didSet { persist() } }
     var hasCompletedWelcome = false { didSet { persist() } }
     var toast: Toast?
     /// Design/QA switch: the next save fails once so the recovery state can be reviewed.
     var simulateSaveFailure = false
 
-    init(preview: Bool = false) {
+    init(preview: Bool = false, url: URL = URL.applicationSupportDirectory.appending(path: "store.json")) {
+        self.url = url
         if preview { seed(); return }
         if LaunchConfig.uiTest {
             if LaunchConfig.args.contains("-seed") { seed() }
@@ -81,6 +97,7 @@ final class AppStore {
             return
         }
         load()
+        saves = true
     }
 
     func seed() {
@@ -104,13 +121,11 @@ final class AppStore {
             favorites.insert(Favorite(tone: tone, source: source), at: 0)
             show(Toast(text: "Saved to Favorites", symbol: "heart.fill", undo: { [weak self] in self?.favorites.removeAll { $0.tone.hex == tone.hex } }))
         }
-        persist()
     }
     func removeFavorites(_ hexes: Set<String>) {
         let before = favorites
         favorites.removeAll { hexes.contains($0.tone.hex) }
         show(Toast(text: hexes.count == 1 ? "Removed from Favorites" : "Removed \(hexes.count) favorites", symbol: "trash", undo: { [weak self] in self?.favorites = before }))
-        persist()
     }
 
     // MARK: Palettes (palettes store copies of tones, so removing a favorite never changes a palette)
@@ -119,20 +134,20 @@ final class AppStore {
         if simulateSaveFailure { simulateSaveFailure = false; throw StoreError.saveFailed }
         var p = p; p.name = p.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if let i = palettes.firstIndex(where: { $0.id == p.id }) { palettes[i] = p } else { palettes.insert(p, at: 0) }
-        persist(); return p
+        return p
     }
     func add(_ tones: [Tone], to id: Palette.ID) {
         guard let i = palettes.firstIndex(where: { $0.id == id }) else { return }
         let new = tones.filter { t in !palettes[i].tones.contains { $0.hex == t.hex } }
         guard !new.isEmpty else { show(Toast(text: "Already added", symbol: "checkmark.circle")); return }
-        let before = palettes[i]; palettes[i].tones += new; persist()
+        let before = palettes[i]; palettes[i].tones += new
         show(Toast(text: "Added to \(palettes[i].name)", symbol: "checkmark.circle", undo: { [weak self] in
             if let k = self?.palettes.firstIndex(where: { $0.id == id }) { self?.palettes[k] = before } }))
     }
-    func delete(_ id: Palette.ID) { palettes.removeAll { $0.id == id }; persist() }
+    func delete(_ id: Palette.ID) { palettes.removeAll { $0.id == id } }
     func duplicate(_ id: Palette.ID) {
         guard let p = palettes.first(where: { $0.id == id }) else { return }
-        var c = p; c.id = UUID(); c.name = p.name + " copy"; c.createdAt = .now; palettes.insert(c, at: 0); persist()
+        var c = p; c.id = UUID(); c.name = p.name + " copy"; c.createdAt = .now; palettes.insert(c, at: 0)
     }
 
     // MARK: Recents (opt-in, last 30, colours only — never pixels)
@@ -140,26 +155,30 @@ final class AppStore {
         guard settings.keepRecents, r.kind != .empty else { return }
         recents.insert(RecentScan(tones: r.tones.map(\.tone), shares: r.tones.map(\.share), other: r.other, source: source), at: 0)
         if recents.count > 30 { recents.removeLast(recents.count - 30) }
-        persist()
     }
 
     func show(_ t: Toast) { withAnimation(.easeOut(duration: 0.2)) { toast = t } }
 
     // MARK: Persistence
-    private struct Snapshot: Codable {
+    private struct Snapshot: Codable, Sendable {
         var favorites: [Favorite]; var palettes: [Palette]; var recents: [RecentScan]; var settings: Settings; var welcome: Bool
     }
-    private var url: URL { URL.applicationSupportDirectory.appending(path: "store.json") }
-    private var loading = false
+    @ObservationIgnored private let url: URL
+    @ObservationIgnored private var saves = false         // on once the saved file has been read; never for previews and UI tests
+    private static let saveQueue = DispatchQueue(label: "store-save", qos: .userInitiated)
     private func persist() {
-        guard !loading, !LaunchConfig.uiTest else { return }
+        guard saves else { return }
         let s = Snapshot(favorites: favorites, palettes: palettes, recents: recents, settings: settings, welcome: hasCompletedWelcome)
-        try? FileManager.default.createDirectory(at: URL.applicationSupportDirectory, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(s).write(to: url, options: .atomic)
+        // In order, but off the main thread, so tapping the heart never waits for the disk.
+        Self.saveQueue.async { [url] in
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? JSONEncoder().encode(s).write(to: url, options: .atomic)
+        }
     }
+    /// Waits for pending saves (tests).
+    static func finishSaving() { saveQueue.sync {} }
     private func load() {
         guard let d = try? Data(contentsOf: url), let s = try? JSONDecoder().decode(Snapshot.self, from: d) else { return }
-        loading = true; defer { loading = false }
         favorites = s.favorites; palettes = s.palettes; recents = s.recents; settings = s.settings; hasCompletedWelcome = s.welcome
     }
 }

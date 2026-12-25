@@ -153,7 +153,7 @@ struct PaletteDetailView: View {
                                 }
                             HStack {
                                 SecondaryButton(title: "Share", symbol: "square.and.arrow.up") { router.export = p.id }
-                                SecondaryButton(title: "Copy All HEX", symbol: "doc.on.doc") { UIPasteboard.general.string = p.tones.map(\.hex).joined(separator: "\n"); store.show(Toast(text: "Copied \(p.tones.count) codes", symbol: "doc.on.doc")) }
+                                SecondaryButton(title: "Copy All HEX", symbol: "doc.on.doc") { UIPasteboard.general.string = p.tones.map(\.hex).joined(separator: "\n"); store.show(Toast(text: p.tones.count == 1 ? "Copied 1 code" : "Copied \(p.tones.count) codes", symbol: "doc.on.doc")) }
                             }
                         }
                         .buttonStyle(.borderless)          // a List row otherwise fires every button it contains
@@ -177,7 +177,7 @@ struct PaletteDetailView: View {
                     } header: {
                         HStack { Text("Preview"); Spacer(); Button("Swap roles") { swapRoles(p) }.font(.footnote.weight(.semibold)) }
                     } footer: {
-                        Text("Background: \(p.tones[safe: p.roles[0]]?.name ?? "") · Heading: \(p.tones[safe: p.roles[1]]?.name ?? "") · Button: \(p.tones[safe: p.roles[2]]?.name ?? ""). Swapping roles keeps the saved order.")
+                        Text("Background: \(p.tones[safe: p.usableRoles[0]]?.name ?? "") · Heading: \(p.tones[safe: p.usableRoles[1]]?.name ?? "") · Button: \(p.tones[safe: p.usableRoles[2]]?.name ?? ""). Swapping roles keeps the saved order.")
                     }
                     Button("Delete Palette", role: .destructive) { confirmDelete = true }
                 }
@@ -194,7 +194,7 @@ struct PaletteDetailView: View {
     }
     private func swapRoles(_ p: Palette) {
         guard let i = store.palettes.firstIndex(where: { $0.id == p.id }) else { return }
-        let n = max(1, p.tones.count); store.palettes[i].roles = p.roles.map { ($0 + 1) % n }
+        let n = max(1, p.tones.count); store.palettes[i].roles = p.usableRoles.map { ($0 + 1) % n }
     }
 }
 
@@ -211,12 +211,14 @@ extension Array { subscript(safe i: Int) -> Element? { indices.contains(i) ? sel
     var roles: [Int]
     var triedSave = false
     let original: [Tone]
+    private let originalText: [String]
     init(tones: [Tone]) {
         self.tones = tones; self.original = tones; self.note = ""; self.roles = Naming.autoRoles(tones)
         self.name = tones.count >= 2 ? "\(tones[0].name) & \(tones[1].name)" : ""
+        originalText = []
     }
-    init(editing p: Palette) { editing = p.id; name = p.name; note = p.note; tones = p.tones; original = p.tones; roles = p.roles }
-    var isDirty: Bool { tones != original || (editing == nil && !tones.isEmpty) }
+    init(editing p: Palette) { editing = p.id; name = p.name; note = p.note; tones = p.tones; original = p.tones; roles = p.roles; originalText = [p.name, p.note] }
+    var isDirty: Bool { tones != original || (editing == nil ? !tones.isEmpty : [name, note] != originalText) }
     var nameError: Bool { triedSave && name.trimmingCharacters(in: .whitespaces).isEmpty }
     var tonesError: Bool { triedSave && tones.isEmpty }
 }
@@ -281,19 +283,22 @@ struct PaletteEditorView: View {
             .alert("Couldn’t save the palette", isPresented: $saveFailed) {
                 Button("Cancel", role: .cancel) {}; Button("Try Again", action: save)
             } message: { Text("Your draft is safe. Try again in a moment.") }
-            .sheet(isPresented: $showManual) { ManualToneSheet { t in draft.tones.append(t) } }
-            .sheet(isPresented: $showFavPicker) { FavoritePickerSheet { ts in draft.tones += ts.filter { t in !draft.tones.contains(t) } } }
+            .sheet(isPresented: $showManual) { ManualToneSheet { t in if !draft.tones.contains(where: { $0.hex == t.hex }) { draft.tones.append(t) } } }
+            .sheet(isPresented: $showFavPicker) { FavoritePickerSheet { ts in draft.tones += ts.filter { t in !draft.tones.contains { $0.hex == t.hex } } } }
             // Nested picker: cancelling returns here with the draft untouched.
             .photosPicker(isPresented: $showPhoto, selection: $photoItem, matching: .images, photoLibrary: .shared())
             .onChange(of: photoItem) { _, item in
                 guard let item else { return }
                 photoItem = nil
                 Task {
-                    guard let data = try? await item.loadTransferable(type: Data.self), let raw = UIImage(data: data),
-                          let img = PhotoNormalizer.normalize(raw, maxSide: 1200), let px = PixelBuffer(img) else {
+                    let data = try? await item.loadTransferable(type: Data.self)
+                    let found = await Task.detached(priority: .userInitiated) { () -> [Tone]? in      // a big photo would freeze the editor
+                        guard let data, let raw = UIImage(data: data), let img = PhotoNormalizer.normalize(raw, maxSide: 1200), let px = PixelBuffer(img) else { return nil }
+                        return Analyzer.analyse(px).tones.map(\.tone)
+                    }.value
+                    guard let found else {
                         store.show(Toast(text: "Couldn’t open this photo", symbol: "exclamationmark.triangle")); return
                     }
-                    let found = Analyzer.analyse(px).tones.map(\.tone)
                     draft.tones += found.filter { t in !draft.tones.contains { $0.hex == t.hex } }
                 }
             }
@@ -427,5 +432,11 @@ struct FavoritePickerSheet: View {
 
 extension Palette {
     /// "1 color", "4 colors".
+    /// The saved roles, or automatic ones when the colours were edited since: a role may point past the end, or
+    /// background and heading may be the same colour (invisible title) after adding to a one-colour palette.
+    var usableRoles: [Int] {
+        let ok = roles.count == 3 && roles.allSatisfy(tones.indices.contains) && (tones.count == 1 || roles[0] != roles[1])
+        return ok ? roles : Naming.autoRoles(tones)
+    }
     var countText: String { tones.count == 1 ? "1 color" : "\(tones.count) colors" }
 }
