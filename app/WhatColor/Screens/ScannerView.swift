@@ -265,7 +265,8 @@ struct ScannerView: View {
     @ViewBuilder private var leftAction: some View {
         if scan.isFrozen {
             Button(scan.source == .camera ? "Retake" : "Replace") { if scan.source == .camera { scan.retake() } else { showPicker = true } }
-                .font(.subheadline.weight(.semibold)).padding(.horizontal, 14).frame(height: 44).cameraGlass(Capsule())
+                .font(.subheadline.weight(.semibold)).padding(.horizontal, 10).frame(height: 44).cameraGlass(Capsule())
+                .dynamicTypeSize(...DynamicTypeSize.large)      // on a 375 pt phone it must stay clear of Scene/Spot
         } else if scan.camera?.hasTorch == true && scan.facing == .back && scan.cameraState == .ok {
             Button { scan.toggleTorch() } label: {
                 Image(systemName: scan.torchOn ? "flashlight.on.fill" : "flashlight.off.fill").frame(width: 44, height: 44)
@@ -492,7 +493,7 @@ struct SpotInspector: View {
             HStack(spacing: 8) {
                 nudge("arrow.left", -1, 0, "left"); nudge("arrow.up", 0, -1, "up"); nudge("arrow.down", 0, 1, "down"); nudge("arrow.right", 1, 0, "right")
                 Spacer()
-                Button(showScene ? "Hide scene colors" : "Show scene colors") { showScene.toggle() }.font(.subheadline.weight(.semibold)).underline()
+                Button(showScene ? "Hide scene colors" : "Show scene colors") { showScene.toggle() }.font(.subheadline.weight(.semibold)).underline().lineLimit(1).minimumScaleFactor(0.7)
             }
             .foregroundStyle(.primary)
             if showScene, let r = scan.result { CoverageStrip(result: r, height: 28) }

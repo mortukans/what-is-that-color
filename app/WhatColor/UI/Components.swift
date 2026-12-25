@@ -81,8 +81,8 @@ struct LiveReadout: View {
                 Text(tone?.name ?? "Move over a color").font(.title3.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.85)
                     .contentTransition(.identity)
                 HStack(spacing: 6) {
-                    Text(tone?.hex ?? "—").font(.footnote.monospaced()).accessibilityLabel("Code \(tone?.hex ?? "none")")
-                    Text(detail).font(.footnote).foregroundStyle(.white.opacity(0.8))
+                    Text(tone?.hex ?? "—").font(.footnote.monospaced()).lineLimit(1).fixedSize().accessibilityLabel("Code \(tone?.hex ?? "none")")
+                    Text(detail).font(.footnote).lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(.white.opacity(0.8))
                 }
                 if strip.count > 1 {
                     HStack(spacing: 0) { ForEach(Array(strip.enumerated()), id: \.offset) { _, t in Rectangle().fill(t.color) } }

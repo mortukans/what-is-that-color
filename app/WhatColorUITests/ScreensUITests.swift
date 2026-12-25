@@ -204,9 +204,14 @@ final class ScreensUITests: XCTestCase {
 
     // MARK: 1.0.2
 
-    /// A point of the frozen picture (0…1 across and down), wherever it is on this phone.
-    private func onPhoto(_ app: XCUIApplication, _ x: Double, _ y: Double) -> XCUICoordinate {
-        let f = app.images["Frozen frame"].firstMatch.frame
+    /// The scanner's area on this phone (the picture element reports its whole container).
+    private func area(_ app: XCUIApplication) -> CGRect { app.images["Frozen frame"].firstMatch.frame }
+    /// A point of the frozen café picture (0…1 across and down) before anything is touched: it fills the space between
+    /// the top bar and the 330 pt sheet, or fits the space above the crop buttons.
+    private func onPhoto(_ app: XCUIApplication, _ x: Double, _ y: Double, cropping: Bool = false) -> XCUICoordinate {
+        let a = area(app), iw = 1179.0, ih = 2556.0, free = a.height - (cropping ? 96 : 330) + 28 - 96
+        let s = cropping ? min(a.width / iw, free / ih) : max(a.width / iw, free / ih)
+        let f = CGRect(x: a.midX - iw * s / 2, y: a.minY + 96 + free / 2 - ih * s / 2, width: iw * s, height: ih * s)
         return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.minX + f.width * x, dy: f.minY + f.height * y))
     }
     /// The colour code shown in the results sheet.
@@ -217,16 +222,17 @@ final class ScreensUITests: XCTestCase {
         return (v >> 16, v >> 8 & 255, v & 255)
     }
 
-    func test12_SpotAtTheTopEdge() {
+    func test12_SpotAtTheTopEdge() throws {
         let app = launch()
         XCTAssertTrue(app.buttons["Freeze frame"].waitForExistence(timeout: 15)); settle()
         app.buttons["Freeze frame"].tap(); settle(1.5)
-        for _ in 0..<4 {                                       // each tap brings the tapped point to the middle
-            let f = app.images["Frozen frame"].firstMatch.frame
-            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.minX + f.width * 0.65, dy: max(f.minY + 12, 185))).tap(); settle(0.8)
+        let a = area(app)
+        for _ in 0..<8 {                                       // each tap brings the tapped point to the middle
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: a.minX + a.width * 0.65, dy: a.minY + 135)).tap(); settle(0.7)
         }
         Shot.save(app, "20_spot_top_edge")
-        XCTAssertGreaterThan(app.images["Frozen frame"].firstMatch.frame.minY, 60, "the picture starts below the top: this is where the black band was")
+        let c = try XCTUnwrap(readHex(app))                    // 39 pt below the picture's top edge: the blue window
+        XCTAssertGreaterThan(c.b - c.r, 30, "read \(c)")
     }
 
     /// A finger never lands perfectly still: the colour read must be the one that was touched.
@@ -246,13 +252,12 @@ final class ScreensUITests: XCTestCase {
         let app = launch()
         XCTAssertTrue(app.buttons["Freeze frame"].waitForExistence(timeout: 15)); settle()
         app.buttons["Freeze frame"].tap(); settle(1.5)
-        let photo = app.images["Frozen frame"].firstMatch
-        let w0 = photo.frame.width
-        app.pinch(withScale: 2, velocity: 2); settle()
-        let w1 = photo.frame.width
-        XCTAssertGreaterThan(w1, w0 * 1.2)
-        app.pinch(withScale: 1.3, velocity: 1); settle()
-        XCTAssertGreaterThan(photo.frame.width, w1 * 1.02, "a second pinch goes on from the first")
+        let zoomIn = app.buttons["Zoom in"]                    // off at the 4× limit
+        app.pinch(withScale: 1.6, velocity: 1); settle()
+        Shot.save(app, "22a_pinched_once")
+        XCTAssertTrue(zoomIn.isEnabled); XCTAssertTrue(app.buttons["Zoom out"].isEnabled)
+        for _ in 0..<4 { app.pinch(withScale: 1.6, velocity: 1); settle(0.5) }
+        XCTAssertFalse(zoomIn.isEnabled, "each pinch goes on from the last, so five reach the limit")
         XCTAssertTrue(app.buttons["Save palette"].exists, "a pinch must not switch Scene to Spot")
         Shot.save(app, "22_pinched_twice")
     }
@@ -263,11 +268,11 @@ final class ScreensUITests: XCTestCase {
         app.buttons["Switch camera"].tap(); settle()
         app.buttons["Freeze frame"].tap(); settle(1.5)
         app.buttons["Crop"].tap(); settle()
-        onPhoto(app, 0.5, 0.45).press(forDuration: 0.1, thenDragTo: onPhoto(app, 0.5, 0.65), withVelocity: .slow, thenHoldForDuration: 0.2); settle(0.5)
+        onPhoto(app, 0.5, 0.45, cropping: true).press(forDuration: 0.1, thenDragTo: onPhoto(app, 0.5, 0.65, cropping: true), withVelocity: .slow, thenHoldForDuration: 0.2); settle(0.5)
         Shot.save(app, "23a_crop_moved_down")                  // was 30–70 %, now 50–90 %
         // Tighten around the cup's handle, which the front camera shows on the left.
-        onPhoto(app, 0.9, 0.5).press(forDuration: 0.1, thenDragTo: onPhoto(app, 0.19, 0.56), withVelocity: .slow, thenHoldForDuration: 0.2)
-        onPhoto(app, 0.1, 0.9).press(forDuration: 0.1, thenDragTo: onPhoto(app, 0.095, 0.64), withVelocity: .slow, thenHoldForDuration: 0.2)
+        onPhoto(app, 0.9, 0.5, cropping: true).press(forDuration: 0.1, thenDragTo: onPhoto(app, 0.19, 0.56, cropping: true), withVelocity: .slow, thenHoldForDuration: 0.2)
+        onPhoto(app, 0.1, 0.9, cropping: true).press(forDuration: 0.1, thenDragTo: onPhoto(app, 0.095, 0.64, cropping: true), withVelocity: .slow, thenHoldForDuration: 0.2)
         settle(0.5); Shot.save(app, "23b_crop_front_handle")
         app.buttons["Apply"].tap(); settle()
         Shot.save(app, "23c_crop_front_result")
